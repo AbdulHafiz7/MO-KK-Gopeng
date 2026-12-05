@@ -1,0 +1,26 @@
+import { loadApp, store, ok, section, summary, reset } from "./harness.mjs";
+const T=await loadApp();const S=T.state;
+section("Import cuti umum Perak 2027");
+reset();store["users/admin"]={nama:"Admin",role:"admin",aktif:true};["A","B","C","D","E","F"].forEach((n,i)=>store["users/m"+i]={uid:"m"+i,nama:"Dr "+n,role:"mo",aktif:true,urutan:i+1});
+store["holidays/2027-01-01"]={tarikh:"2027-01-01",nama:"Tahun Baru (manual)",jenis:"persekutuan"};
+S.user={uid:"admin"};S.role="admin";S.profile={nama:"Admin"};await T.loadCore();
+const L=T.HOLIDAYS_PERAK_2027;ok(L.length===20,"20 tarikh dalam senarai");
+ok(L.every(h=>/^2027-\d\d-\d\d$/.test(h[0])&&!isNaN(T.parseDate(h[0]))),"semua tarikh sah");
+ok(new Set(L.map(h=>h[0])).size===L.length,"tiada tarikh berulang");
+const dn=d=>["Ahad","Isnin","Selasa","Rabu","Khamis","Jumaat","Sabtu"][T.parseDate(d).getDay()];
+const exp={"2027-01-22":"Jumaat","2027-02-07":"Ahad","2027-02-08":"Isnin","2027-03-10":"Rabu","2027-05-17":"Isnin","2027-08-16":"Isnin","2027-11-05":"Jumaat","2027-12-25":"Sabtu"};
+ok(Object.entries(exp).every(([d,n])=>dn(d)===n),"hari dalam minggu sepadan dengan sumber");
+S.route="tetapan";T.renderPage();const html=document.querySelector("#pageContent").innerHTML;ok(html.includes('id="importPerak2027"'),"butang Import Perak 2027 dipaparkan");
+T.bindPageEvents();await document.getElementById("importPerak2027").onclick();
+const d=__dialogs.at(-1);ok(d&&/Tambah 19 cuti umum/.test(d.msg)&&/1 tarikh sedia ada/.test(d.msg),"dialog: 19 baru, 1 sedia ada",d?.msg);
+const hol=Object.keys(store).filter(k=>k.startsWith("holidays/"));ok(hol.length===20,"20 dokumen holidays",String(hol.length));
+ok(store["holidays/2027-01-01"].nama==="Tahun Baru (manual)","tarikh sedia ada tidak ditimpa");
+ok(store["holidays/2027-02-08"].anggaran===true&&!store["holidays/2027-02-07"].anggaran,"cuti gantian ditanda anggaran");
+ok(store["holidays/2027-11-05"].jenis==="negeri","Keputeraan Sultan Perak = negeri");
+T.renderPage();ok(document.querySelector("#pageContent").innerHTML.includes("anggaran</span>"),"lencana 'anggaran' dipaparkan");
+__dialogs.length=0;await document.getElementById("importPerak2027").onclick();ok(!__dialogs.length&&__toasts.at(-1).msg.includes("sudah ada"),"import kali kedua: tiada pendua");
+const wd=L.filter(h=>{const x=T.parseDate(h[0]).getDay();return x&&x!==6}).length;console.log("  (hari bekerja terjejas:",wd,")");
+for(const [m,days] of [[1,[1,22]],[2,[8,24]],[3,[10,11]],[5,[17,20]],[6,[7]],[8,[16,31]],[9,[16]],[10,[28]],[11,[5]]]){const r=T.generateSchedule({year:2027,month:m,mos:S.mos,dutyTypes:S.dutyTypes,holidays:S.holidays});ok(days.every(x=>!r.days[String(x)]),`jana ${m}/2027: cuti ${days.join(",")} dilangkau`)}
+const j=T.generateSchedule({year:2027,month:1,mos:S.mos,dutyTypes:S.dutyTypes,holidays:S.holidays});ok(Object.keys(j.days).length===19,"Jan 2027: 21 hari bekerja − 2 cuti = 19",String(Object.keys(j.days).length));
+ok(T.businessDays("2027-03-08","2027-03-12")===3,"cuti 8–12 Mac dikira 3 hari (Raya dikecualikan)");
+process.exit(summary()?1:0);

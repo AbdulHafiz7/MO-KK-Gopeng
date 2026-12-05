@@ -1,0 +1,15 @@
+import { loadApp, store, ok, summary, reset, section } from "./harness.mjs";
+reset();globalThis.__auth={};store["users/admin"]={nama:"Admin",role:"admin",aktif:true,emel:"a@x.my"};
+const T=await loadApp();const S=T.state;S.user={uid:"admin",email:"a@x.my"};S.role="admin";S.profile={...store["users/admin"],uid:"admin"};await T.loadCore();
+section("Template CSV Import MO");
+S.route="hr";T.renderPage();ok(document.querySelector("#pageContent").innerHTML.includes('id="dlTemplateHR"'),"butang Template CSV di Senarai MO");
+T.bindPageEvents();globalThis.__blob=null;document.getElementById("dlTemplateHR").onclick();
+const csv=new TextDecoder("utf-8",{ignoreBOM:true}).decode(new Uint8Array(await __blob.arrayBuffer()));
+ok(csv.startsWith("\ufeff"),"ada BOM (Excel papar aksara betul)");
+const lines=csv.replace(/^\ufeff/,"").trim().split("\r\n");ok(lines.length===3&&lines[0]==="Nama,Emel,Telefon,Tarikh mula,CRK,CTR","tajuk + 2 baris contoh",lines[0]);
+ok(__toasts.at(-1)?.type==="success","mesej berjaya dipaparkan");
+const rows=T.parseImportRows(csv.replace(/^\ufeff/,""));ok(rows.length===2&&rows.every(r=>!r.errors.length),"template terus lulus semakan Import MO",JSON.stringify(rows.map(r=>r.errors)));
+ok(rows[0].telefon==="60123456789"&&rows[0].tarikhMula==="2027-01-01"&&rows[0].CRK===10,"nilai contoh dihurai betul");
+T.importMOModal();ok(document.querySelector("#modalRoot").innerHTML.includes('id="dlTemplate"'),"butang Template CSV dalam modal Import");
+globalThis.__blob=null;document.getElementById("dlTemplate").onclick();ok(!!__blob,"butang dalam modal memuat turun template");
+process.exit(summary()?1:0);

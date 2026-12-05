@@ -1,0 +1,137 @@
+rules_version = '2';
+// ================================================================
+//  Jadual MO — Rules MULTI-KLINIK (Fasa 1)
+//  Bahagian 1: Pemilik sistem (owners, billing, payments, ownerLog)
+//  Bahagian 2: Data setiap klinik di bawah /clinics/{cid}/...
+//              + kunci langganan (tamat / digantung)
+//  Bahagian 3: Data lama di root (index.html KK Gopeng sedia ada)
+//              — dikekalkan supaya sistem lama terus berfungsi
+//              semasa tempoh peralihan. Padam selepas migrasi.
+// ================================================================
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function signedIn() { return request.auth != null; }
+  function isSelf(uid) { return signedIn() && request.auth.uid == uid; }
+  function isOwner() { return signedIn() && exists(/databases/$(database)/documents/owners/$(request.auth.uid)); }
+  function validLeave(d) { return d.jenis is string && d.mula is string && d.tamat is string && d.mula.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.tamat.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.mula <= d.tamat && d.sesi in ['penuh','pagi','petang'] && d.jumlahHari is number && d.jumlahHari > 0 && d.jumlahHari <= 120; }
+  function validSlot(d) { return d.mula is string && d.tamat is string && d.mula <= d.tamat && d.sesi in ['penuh','pagi','petang']; }
+
+  // ---------------- Bahagian 1: Pemilik ----------------
+  match /owners/{uid} { allow read: if isSelf(uid); allow write: if false; } // dicipta manual di Console
+  match /billing/{cid} { allow read, write: if isOwner(); }
+  match /payments/{id} { allow read, create, update: if isOwner(); allow delete: if false; }
+  match /ownerLog/{id} { allow read, create: if isOwner(); allow update, delete: if false; }
+
+  // ---------------- Bahagian 2: Klinik ----------------
+  function clinic(cid) { return get(/databases/$(database)/documents/clinics/$(cid)).data; }
+  function cUser(cid) { return get(/databases/$(database)/documents/clinics/$(cid)/users/$(request.auth.uid)).data; }
+  function member(cid) { return signedIn() && exists(/databases/$(database)/documents/clinics/$(cid)/users/$(request.auth.uid)) && cUser(cid).aktif == true; }
+  function notSuspended(cid) { return clinic(cid).status != 'digantung'; }
+  // Boleh menulis jika status aktif/percubaan DAN belum melepasi tarikh tamat + tempoh tangguh
+  function writable(cid) { return clinic(cid).status in ['aktif','percubaan'] && request.time < clinic(cid).tamat + duration.value(clinic(cid).get('tangguhHari', 7), 'd'); }
+  function canRead(cid) { return isOwner() || (member(cid) && notSuspended(cid)); }
+  function canWrite(cid) { return isOwner() || (member(cid) && writable(cid)); }
+  function isAdmin(cid) { return isOwner() || (member(cid) && cUser(cid).role == 'admin' && writable(cid)); }
+  function mine(cid) { return member(cid) && writable(cid); }
+
+  match /clinics/{cid} {
+   // Maklumat awam klinik (nama, status, tarikh tamat) — dibaca sebelum log masuk
+   allow get: if true;
+   allow list, create, update, delete: if isOwner();
+
+   match /users/{uid} {
+    allow read: if canRead(cid);
+    allow create, delete: if isAdmin(cid);
+    allow update: if isAdmin(cid) || (isSelf(uid) && mine(cid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sapaan','telefon','pinSet']));
+   }
+   match /userPrivate/{uid} {
+    allow read: if isOwner() || (member(cid) && notSuspended(cid) && (cUser(cid).role == 'admin' || isSelf(uid)));
+    allow create, delete: if isAdmin(cid);
+    allow update: if isAdmin(cid) || (isSelf(uid) && mine(cid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['telefon','alamat']));
+   }
+   match /loginDirectory/{uid} { allow read: if notSuspended(cid) || isOwner(); allow write: if isAdmin(cid); }
+   match /dutyTypes/{id} { allow read: if canRead(cid); allow write: if isAdmin(cid); }
+   match /holidays/{id} { allow read: if canRead(cid); allow write: if isAdmin(cid); }
+   match /settings/{id} { allow read: if canRead(cid); allow write: if isAdmin(cid); }
+   match /schedules/{month} {
+    allow read: if isOwner() || (member(cid) && notSuspended(cid) && (cUser(cid).role == 'admin' || resource.data.status == 'diterbitkan'));
+    allow create, update, delete: if isAdmin(cid);
+   }
+   match /leaves/{id} {
+    allow read: if isOwner() || (member(cid) && notSuspended(cid) && (cUser(cid).role == 'admin' || resource.data.uid == request.auth.uid));
+    allow create: if isAdmin(cid) || (mine(cid) && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'menunggu' && validLeave(request.resource.data) && request.resource.data.hariDitolak == 0);
+    allow update: if isAdmin(cid) || (mine(cid) && resource.data.uid == request.auth.uid && resource.data.status == 'menunggu' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) && request.resource.data.status == 'dibatal');
+    allow delete: if false;
+   }
+   match /swaps/{id} {
+    allow read: if isOwner() || (member(cid) && notSuspended(cid) && (cUser(cid).role == 'admin' || resource.data.dariUid == request.auth.uid || resource.data.kepadaUid == request.auth.uid));
+    allow create: if isOwner() || mine(cid) && request.resource.data.dariUid == request.auth.uid && request.resource.data.status == 'menunggu_rakan';
+    allow update: if isAdmin(cid) || (mine(cid) && resource.data.kepadaUid == request.auth.uid && resource.data.status == 'menunggu_rakan' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','dipersetujuiPada']) && request.resource.data.status in ['menunggu_admin','ditolak']);
+    allow delete: if false;
+   }
+   match /announcements/{id} { allow read: if canRead(cid); allow write: if isAdmin(cid); }
+   match /waOutbox/{id} { allow read: if isOwner() || (member(cid) && cUser(cid).role == 'admin'); allow create, update: if isAdmin(cid); allow delete: if false; }
+   match /scheduleBackups/{id} { allow read: if isOwner() || (member(cid) && cUser(cid).role == 'admin'); allow create: if isAdmin(cid); allow update: if false; allow delete: if isAdmin(cid); }
+   match /leaveSlots/{id} {
+    allow read: if canRead(cid);
+    allow create: if isAdmin(cid) || (mine(cid) && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'menunggu' && validSlot(request.resource.data) && exists(/databases/$(database)/documents/clinics/$(cid)/leaves/$(id)) == false);
+    allow update: if isAdmin(cid) || (mine(cid) && resource.data.uid == request.auth.uid && resource.data.status == 'menunggu' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) && request.resource.data.status == 'dibatal');
+    allow delete: if false;
+   }
+   match /auditLog/{id} {
+    allow read: if isOwner() || (member(cid) && cUser(cid).role == 'admin');
+    allow create: if isOwner() || (canWrite(cid) && request.resource.data.uid == request.auth.uid);
+    allow update, delete: if false;
+   }
+  }
+
+  // ---------------- Bahagian 3: Data lama di root (sistem KK Gopeng sedia ada) ----------------
+  function rootMember() { return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)); }
+  function userDoc() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+  function isAdminRoot() { return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)) && userDoc().role == 'admin' && userDoc().aktif == true; }
+  match /users/{uid} {
+   allow read: if rootMember() || isOwner();
+   allow create, delete: if isAdminRoot();
+   allow update: if isAdminRoot() || (isSelf(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sapaan','telefon','pinSet']));
+  }
+  match /userPrivate/{uid} {
+   allow read: if isAdminRoot() || isSelf(uid) || isOwner();
+   allow create, delete: if isAdminRoot();
+   allow update: if isAdminRoot() || (isSelf(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['telefon','alamat']));
+  }
+  match /loginDirectory/{uid} { allow read: if true; allow write: if isAdminRoot(); }
+  match /dutyTypes/{id} { allow read: if rootMember() || isOwner(); allow write: if isAdminRoot(); }
+  match /holidays/{id} { allow read: if rootMember() || isOwner(); allow write: if isAdminRoot(); }
+  match /settings/{id} { allow read: if rootMember() || isOwner(); allow write: if isAdminRoot(); }
+  match /schedules/{month} {
+   allow read: if isAdminRoot() || isOwner() || (rootMember() && resource.data.status == 'diterbitkan');
+   allow create, update, delete: if isAdminRoot();
+  }
+  match /leaves/{id} {
+   allow read: if isAdminRoot() || isOwner() || (rootMember() && resource.data.uid == request.auth.uid);
+   allow create: if isAdminRoot() || (rootMember() && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'menunggu' && validLeave(request.resource.data) && request.resource.data.hariDitolak == 0);
+   allow update: if isAdminRoot() || (rootMember() && resource.data.uid == request.auth.uid && resource.data.status == 'menunggu' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) && request.resource.data.status == 'dibatal');
+   allow delete: if false;
+  }
+  match /swaps/{id} {
+   allow read: if isAdminRoot() || isOwner() || (rootMember() && (resource.data.dariUid == request.auth.uid || resource.data.kepadaUid == request.auth.uid));
+   allow create: if rootMember() && request.resource.data.dariUid == request.auth.uid && request.resource.data.status == 'menunggu_rakan';
+   allow update: if isAdminRoot() || (rootMember() && resource.data.kepadaUid == request.auth.uid && resource.data.status == 'menunggu_rakan' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','dipersetujuiPada']) && request.resource.data.status in ['menunggu_admin','ditolak']);
+   allow delete: if false;
+  }
+  match /announcements/{id} { allow read: if rootMember() || isOwner(); allow write: if isAdminRoot(); }
+  match /waOutbox/{id} { allow read: if isAdminRoot() || isOwner(); allow create, update: if isAdminRoot(); allow delete: if false; }
+  match /scheduleBackups/{id} { allow read: if isAdminRoot() || isOwner(); allow create: if isAdminRoot(); allow update: if false; allow delete: if isAdminRoot(); }
+  match /leaveSlots/{id} {
+   allow read: if rootMember() || isOwner();
+   allow create: if isAdminRoot() || (rootMember() && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'menunggu' && validSlot(request.resource.data) && exists(/databases/$(database)/documents/leaves/$(id)) == false);
+   allow update: if isAdminRoot() || (rootMember() && resource.data.uid == request.auth.uid && resource.data.status == 'menunggu' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) && request.resource.data.status == 'dibatal');
+   allow delete: if false;
+  }
+  match /auditLog/{id} {
+   allow read: if isAdminRoot() || isOwner();
+   allow create: if rootMember() && request.resource.data.uid == request.auth.uid;
+   allow update, delete: if false;
+  }
+ }
+}

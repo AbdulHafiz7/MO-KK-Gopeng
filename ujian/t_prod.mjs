@@ -1,0 +1,10 @@
+import { loadApp, store, ok, summary, reset, section } from "./harness.mjs";
+reset();store["users/admin"]={nama:"Admin",role:"admin",aktif:true,emel:"a@x.my"};store["users/dummy-01"]={uid:"dummy-01",nama:"Dr Dummy",role:"mo",aktif:true,emel:"dummy1@contoh.test",dummy:true};store["users/m1"]={uid:"m1",nama:"Dr A",role:"mo",aktif:true,emel:"m1@x.my"};
+const T=await loadApp();const S=T.state;S.user={uid:"admin",email:"a@x.my"};S.role="admin";S.profile={...store["users/admin"],uid:"admin"};await T.loadCore();
+section("Fail produksi");
+S.route="tetapan";T.renderPage();const h=document.querySelector("#pageContent").innerHTML;
+ok(!/Data Dummy|id="seedDummy"|id="removeDummy"/.test(h),"Tetapan: tiada bahagian Data Dummy");
+ok(/Cuti Umum/.test(h)&&/Import Perak 2027/.test(h)&&/Sandaran/i.test(h),"bahagian lain Tetapan masih ada");
+await T.syncLoginDirectory();ok(!store["loginDirectory/dummy-01"]&&store["loginDirectory/m1"],"MO dummy tidak dimasukkan ke senarai log masuk");
+ok(typeof T.seedDummyOctober==="undefined"&&typeof T.removeDummy==="undefined","fungsi dummy dibuang");
+process.exit(summary()?1:0);

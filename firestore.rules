@@ -1,0 +1,57 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function signedIn() { return request.auth != null; }
+  function userDoc() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+  function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)) && userDoc().role == 'admin' && userDoc().aktif == true; }
+  function isSelf(uid) { return signedIn() && request.auth.uid == uid; }
+  function validLeave(d) { return d.jenis is string && d.mula is string && d.tamat is string && d.mula.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.tamat.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.mula <= d.tamat && d.sesi in ['penuh','pagi','petang'] && d.jumlahHari is number && d.jumlahHari > 0 && d.jumlahHari <= 120; }
+  function validSlot(d) { return d.mula is string && d.tamat is string && d.mula <= d.tamat && d.sesi in ['penuh','pagi','petang']; }
+
+  match /users/{uid} {
+   allow read: if signedIn();
+   allow create, delete: if isAdmin();
+   allow update: if isAdmin() || (isSelf(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sapaan','telefon','pinSet']));
+  }
+  match /userPrivate/{uid} {
+   allow read: if isAdmin() || isSelf(uid);
+   allow create, delete: if isAdmin();
+   allow update: if isAdmin() || (isSelf(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['telefon','alamat']));
+  }
+  // Senarai nama untuk skrin log masuk PIN (dibaca sebelum log masuk). Hanya nama + emel.
+  match /loginDirectory/{uid} { allow read: if true; allow write: if isAdmin(); }
+  match /dutyTypes/{id} { allow read: if signedIn(); allow write: if isAdmin(); }
+  match /holidays/{id} { allow read: if signedIn(); allow write: if isAdmin(); }
+  match /settings/{id} { allow read: if signedIn(); allow write: if isAdmin(); }
+  match /schedules/{month} {
+   allow read: if isAdmin() || (signedIn() && resource.data.status == 'diterbitkan');
+   allow create, update, delete: if isAdmin();
+  }
+  match /leaves/{id} {
+   allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+   allow create: if isAdmin() || (signedIn() && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'menunggu' && validLeave(request.resource.data) && request.resource.data.hariDitolak == 0);
+   allow update: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid && resource.data.status == 'menunggu' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) && request.resource.data.status == 'dibatal');
+   allow delete: if false;
+  }
+  match /swaps/{id} {
+   allow read: if isAdmin() || (signedIn() && (resource.data.dariUid == request.auth.uid || resource.data.kepadaUid == request.auth.uid));
+   allow create: if signedIn() && request.resource.data.dariUid == request.auth.uid && request.resource.data.status == 'menunggu_rakan';
+   allow update: if isAdmin() || (signedIn() && resource.data.kepadaUid == request.auth.uid && resource.data.status == 'menunggu_rakan' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','dipersetujuiPada']) && request.resource.data.status in ['menunggu_admin','ditolak']);
+   allow delete: if false;
+  }
+  match /announcements/{id} { allow read: if signedIn(); allow write: if isAdmin(); }
+  match /waOutbox/{id} { allow read, create, update: if isAdmin(); allow delete: if false; }
+  match /scheduleBackups/{id} { allow read, create: if isAdmin(); allow update: if false; allow delete: if isAdmin(); }
+  match /leaveSlots/{id} {
+   allow read: if signedIn();
+   allow create: if isAdmin() || (signedIn() && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'menunggu' && validSlot(request.resource.data) && exists(/databases/$(database)/documents/leaves/$(id)) == false);
+   allow update: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid && resource.data.status == 'menunggu' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) && request.resource.data.status == 'dibatal');
+   allow delete: if false;
+  }
+  match /auditLog/{id} {
+   allow read: if isAdmin();
+   allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
+   allow update, delete: if false;
+  }
+ }
+}
