@@ -25,6 +25,8 @@ service cloud.firestore {
   match /ownerConfig/{id} { allow read, write: if isOwner(); }
   match /reminders/{id} { allow read, create, update: if isOwner(); allow delete: if false; }
   match /ownerStats/{id} { allow read, create, update: if isOwner(); allow delete: if false; }
+  // Fasa 3: maklumat bayaran awam (akaun bank, DuitNow, QR) — dibaca oleh admin klinik
+  match /publicConfig/{id} { allow read: if signedIn(); allow write: if isOwner(); }
 
   // ---------------- Bahagian 2: Klinik ----------------
   function clinic(cid) { return get(/databases/$(database)/documents/clinics/$(cid)).data; }
@@ -80,6 +82,19 @@ service cloud.firestore {
     allow read: if canRead(cid);
     allow create: if isAdmin(cid) || (mine(cid) && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'menunggu' && validSlot(request.resource.data) && exists(/databases/$(database)/documents/clinics/$(cid)/leaves/$(id)) == false);
     allow update: if isAdmin(cid) || (mine(cid) && resource.data.uid == request.auth.uid && resource.data.status == 'menunggu' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) && request.resource.data.status == 'dibatal');
+    allow delete: if false;
+   }
+   // Fasa 3: invois & resit (ditulis pemilik, dibaca admin klinik)
+   match /invoices/{id} { allow read: if isOwner() || (member(cid) && notSuspended(cid) && cUser(cid).role == 'admin'); allow write: if isOwner(); }
+   // Fasa 3: notis "Saya telah bayar" — admin klinik boleh hantar walaupun langganan tamat (mod baca sahaja)
+   match /paymentNotices/{id} {
+    allow read: if isOwner() || (member(cid) && cUser(cid).role == 'admin');
+    allow create: if member(cid) && notSuspended(cid) && cUser(cid).role == 'admin'
+      && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'menunggu'
+      && request.resource.data.jumlah is number && request.resource.data.jumlah > 0 && request.resource.data.jumlah < 100000
+      && request.resource.data.rujukan is string && request.resource.data.rujukan.size() > 0 && request.resource.data.rujukan.size() <= 120
+      && request.resource.data.keys().hasOnly(['uid','nama','jumlah','tarikh','kaedah','rujukan','catatan','invoiceId','invoiceNo','status','createdAt']);
+    allow update: if isOwner();
     allow delete: if false;
    }
    match /auditLog/{id} {

@@ -46,10 +46,11 @@ rep('auth = fb.getAuth(app); db = fb.getFirestore(app);',
   const _doc=fb.doc,_col=fb.collection;
   if(CID){try{const cs=await fb.getDoc(_doc(db,"clinics",CID));CLINIC=cs.exists()?cs.data():null}catch(e){console.warn("clinic",e);CLINIC=null}}
   CLOCK=clinicLock(CLINIC);
+  fb.rootDoc=_doc;
   fb.doc=(b,...p)=>b===db?_doc(db,"clinics",CID||"_tiada",...p):_doc(b,...p);
   fb.collection=(b,...p)=>b===db?_col(db,"clinics",CID||"_tiada",...p):_col(b,...p);
   if(CLOCK==="tamat"||CLOCK==="digantung"||CLOCK==="tiada"){const no=()=>{throw new Error(LOCK_MSG[CLOCK])};
-   for(const k of ["setDoc","updateDoc","addDoc","deleteDoc","runTransaction","createUserWithEmailAndPassword"]){const f=fb[k];fb[k]=(...a)=>Promise.reject(new Error(LOCK_MSG[CLOCK]))}
+   for(const k of ["setDoc","updateDoc","addDoc","deleteDoc","runTransaction","createUserWithEmailAndPassword"]){const f=fb[k];fb[k]=(...a)=>{const p=String(a[0]?.path||a[0]?.col||"");if(CLOCK==="tamat"&&(k==="addDoc"||k==="setDoc")&&p.split("/").includes("paymentNotices"))return f(...a);return Promise.reject(new Error(LOCK_MSG[CLOCK]))}}
    const wb=fb.writeBatch;fb.writeBatch=(...a)=>{const b=wb(...a);b.commit=()=>Promise.reject(new Error(LOCK_MSG[CLOCK]));return b}}`);
 
 /* ---- 4b. Sesi tamat semasa tukar PIN: elak ralat "auth of null" ---- */
@@ -59,8 +60,18 @@ rep('await fb.reauthenticateWithCredential(state.user,cred);await fb.updatePassw
     'const cu=auth&&auth.currentUser;if(!cu){toast(SESI_TAMAT,"error");return}await fb.reauthenticateWithCredential(cu,cred);await fb.updatePassword(cu,pw.next.value);');
 rep('const LOCK_MSG={', 'const SESI_TAMAT="Sesi log masuk anda telah tamat (mungkin akaun lain log masuk dalam tab lain). Sila log masuk semula, kemudian tetapkan PIN di Profil.";const LOCK_MSG={');
 
+/* ---- 4c. Fasa 3: halaman Langganan untuk admin klinik ---- */
+rep('data-route="audit"><span class="ico"><i class=fi-audit></i></span>Rekod Aktiviti</button>', 'data-route="audit"><span class="ico"><i class=fi-audit></i></span>Rekod Aktiviti</button><button class="admin-only" data-route="langganan"><span class="ico"><i class=fi-check></i></span>Langganan</button>');
+rep('const allowed=["dashboard","jadual","saya","cuti","swap","hr","tetapan","audit","profil","bantuan","makluman"];', 'const allowed=["dashboard","jadual","saya","cuti","swap","hr","tetapan","audit","profil","bantuan","makluman","langganan"];');
+rep('if(!isAdmin()&&["hr","tetapan","audit","bantuan","makluman"].includes(r))', 'if(!isAdmin()&&["hr","tetapan","audit","bantuan","makluman","langganan"].includes(r))');
+rep('audit:renderAudit,profil:renderProfile,', 'audit:renderAudit,langganan:renderLangganan,profil:renderProfile,');
+rep('state.route==="audit")loadAudit();', 'state.route==="audit")loadAudit();if(state.route==="langganan"){loadLangganan();on("lgPaid",paidNoticeModal)}');
+{ const own = fs.readFileSync(path.join(__dirname, "owner.html"), "utf8"); const a = own.indexOf("/*DOC-START*/"), b = own.indexOf("/*DOC-END*/"); if (a < 0 || b < 0) throw new Error("DOCX tiada dalam owner.html");
+  const lg = fs.readFileSync(path.join(__dirname, "app_langganan.js"), "utf8");
+  rep('/* ===== Log masuk PIN: nama + PIN 6 digit; PIN = kata laluan Firebase Auth ===== */', own.slice(a, b + 11) + "\n" + lg + "\n/* ===== Log masuk PIN: nama + PIN 6 digit; PIN = kata laluan Firebase Auth ===== */"); }
+
 /* ---- 5. Paparan jenama, sepanduk langganan, sembunyi Panduan Firebase ---- */
-rep('</style>', `[data-route="bantuan"]{display:none!important}
+s = s.replace('</style>', () => `[data-route="bantuan"]{display:none!important}
 #subBanner{position:sticky;top:0;z-index:60;padding:9px 16px;font-size:13.5px;font-weight:600;text-align:center}
 #subBanner.warn{background:#FEF3C7;color:#92400E;border-bottom:1px solid #FCD34D}
 #subBanner.err{background:#FEE2E2;color:#991B1B;border-bottom:1px solid #FCA5A5}

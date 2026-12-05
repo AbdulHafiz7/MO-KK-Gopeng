@@ -98,8 +98,10 @@ legend{font-weight:700;font-size:13px;padding:0 6px}
    <button data-p="dash" class="on">📊 Dashboard</button>
    <button data-p="klinik">🏥 Klinik &amp; Langganan</button>
    <button data-p="bayaran">💳 Bayaran</button>
+   <button data-p="invois">🧾 Invois <span class="nb hidden" id="invBadge">0</span></button>
    <button data-p="peringatan">🔔 Peringatan <span class="nb hidden" id="remBadge">0</span></button>
    <button data-p="servis">📈 Penggunaan</button>
+   <button data-p="perniagaan">🏢 Perniagaan</button>
    <button data-p="migrasi">📦 Migrasi Data</button>
    <button data-p="log">📝 Log Pemilik</button>
   </nav>
@@ -159,7 +161,7 @@ function closeModal() { $("#modal").classList.add("hidden"); $("#modal").innerHT
 function confirmBox(text, ok = "Ya") { return new Promise(r => { modal("Pengesahan", `<p>${text}</p>`, `<button class="btn" id="cN">Batal</button><button class="btn pri" id="cY">${ok}</button>`); $("#cN").onclick = () => { closeModal(); r(false); }; $("#cY").onclick = () => { closeModal(); r(true); }; }); }
 
 /* ============ state ============ */
-const S = { user: null, clinics: [], billing: {}, payments: [], counts: {}, logs: [], page: "dash", config: {}, reminders: [] };
+const S = { user: null, clinics: [], billing: {}, payments: [], counts: {}, logs: [], page: "dash", config: {}, reminders: [], biz: {}, notices: [], invoices: [] };
 
 /* ============ Peringatan langganan (Spark: separa automatik melalui wa.me) ============ */
 const DEFAULT_MILESTONES = [14, 7, 3, 1, 0, -3];
@@ -194,6 +196,8 @@ async function loadAll() {
   try { const [cf, rm] = await Promise.all([fb.getDoc(fb.doc(db, "ownerConfig", "main")), fb.getDocs(fb.query(fb.collection(db, "reminders"), fb.orderBy("masa", "desc"), fb.limit(300)))]);
     S.config = cf.exists() ? cf.data() : {}; S.reminders = rm.docs.map(d => ({ id: d.id, ...d.data() })); } catch (e) { console.warn("config/reminders", e); }
   updateBadge();
+  try { const bz = await fb.getDoc(fb.doc(db, "ownerConfig", "business")); S.biz = bz.exists() ? bz.data() : {}; } catch (e) { console.warn("biz", e); }
+  await loadNotices();
   await Promise.all(S.clinics.map(async c => { try { const r = await fb.getCountFromServer(fb.collection(db, "clinics", c.id, "users")); S.counts[c.id] = r.data().count; } catch (e) { S.counts[c.id] = "?"; } }));
 }
 
@@ -214,7 +218,7 @@ fb.onAuthStateChanged(auth, async u => {
 });
 $$("#nav button").forEach(b => b.onclick = () => { S.page = b.dataset.p; $$("#nav button").forEach(x => x.classList.toggle("on", x === b)); render(); });
 function head(t, sub, tools = "") { return `<div class="head"><div><h1>${t}</h1><p>${sub}</p></div><div class="tools">${tools}</div></div>`; }
-function render() { ({ dash: pDash, klinik: pKlinik, bayaran: pBayaran, peringatan: pPeringatan, servis: pServis, migrasi: pMigrasi, log: pLog })[S.page](); }
+function render() { ({ dash: pDash, klinik: pKlinik, bayaran: pBayaran, peringatan: pPeringatan, invois: pInvois, perniagaan: pPerniagaan, servis: pServis, migrasi: pMigrasi, log: pLog })[S.page](); }
 
 /* ============ Dashboard ============ */
 function pDash() {
@@ -240,6 +244,7 @@ function pDash() {
    <div class="stat"><span>Kutipan bulan ini</span><b>${RM(pMon)}</b></div>
    <div class="stat"><span>Kutipan tahun ${y}</span><b>${RM(pYr)}</b></div>
   </div>
+  ${S.notices.length ? `<div class="note" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span>📨 <b>${S.notices.length} notis bayaran</b> daripada klinik menunggu pengesahan.</span><button class="btn sm pri" id="goInv">Semak</button></div>` : ""}
   ${dueToday().length ? `<div class="note warn" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span>🔔 <b>${dueToday().length} peringatan langganan</b> perlu dihantar hari ini.</span><button class="btn sm pri" id="goRem">Buka Peringatan</button></div>` : ""}
   <div class="card"><h3>⏰ Perlu tindakan: tamat dalam 30 hari / telah tamat</h3>
    ${soon.length ? `<div class="tw"><table><thead><tr><th>Klinik</th><th>Status</th><th>Tarikh tamat</th><th class="num">Hari</th><th>Harga</th><th></th></tr></thead><tbody>${soon.map(({ c, s }) => { const d = daysTo(toD(c.tamat)); return `<tr><td><b>${esc(c.nama)}</b><div class="muted small">${esc(c.id)}</div></td><td>${badge(s)}</td><td>${fmt(toD(c.tamat))}</td><td class="num" style="color:${d < 0 ? "var(--err)" : d <= 7 ? "var(--warn)" : "inherit"}">${d}</td><td>${RM(S.billing[c.id]?.harga)}</td><td><button class="btn sm pri" data-renew="${esc(c.id)}">Lanjut / bayaran</button> <button class="btn sm" data-remind="${esc(c.id)}">💬 Peringatan WA</button></td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">Tiada langganan yang hampir tamat. 👍</div>`}
@@ -247,6 +252,7 @@ function pDash() {
   <div class="card"><h3>💳 Bayaran terkini</h3>${payTable(S.payments.slice(0, 6))}</div>`;
   $("#reload").onclick = async () => { await loadAll(); render(); toast("Dikemas kini", "ok"); };
   $("#addC").onclick = () => clinicForm();
+  const gi = $("#goInv"); if (gi) gi.onclick = () => $('[data-p="invois"]').click();
   const gr = $("#goRem"); if (gr) gr.onclick = () => $('[data-p="peringatan"]').click();
   bindRow();
 }
@@ -353,28 +359,41 @@ async function toggleSuspend(id) {
 }
 
 /* ============ Lanjut langganan + rekod bayaran ============ */
-function renewForm(id) {
+function renewForm(id, opt = {}) {
   const c = S.clinics.find(x => x.id === id), b = S.billing[id] || {}; const cur = toD(c.tamat);
-  modal(`Lanjut langganan — ${esc(c.nama)}`, `<form id="rf">
-   <div class="note small">Tarikh tamat semasa: <b>${fmt(cur)}</b> · Harga: <b>${RM(b.harga)}</b>/bulan</div>
-   <div class="row2"><div><label>Tempoh dilanjutkan</label><select name="bln">${[1,2,3,6,12].map(n => `<option value="${n}">${n} bulan</option>`).join("")}</select></div>
-   <div><label>Jumlah dibayar (RM) *</label><input name="jumlah" type="number" min="0" step="0.01" required value="${Number(b.harga || 0).toFixed(2)}"></div></div>
-   <div class="row2"><div><label>Tarikh bayaran *</label><input name="tarikh" type="date" required value="${iso(new Date())}"></div>
-   <div><label>Kaedah</label><select name="kaedah">${KAEDAH.map(k => `<option>${k}</option>`).join("")}</select></div></div>
-   <label>No. rujukan / resit</label><input name="rujukan" placeholder="cth: DuitNow ref 123456">
-   <label>Catatan</label><input name="catatan">
+  const inv = opt.invoice || null, nt0 = opt.notice || null;
+  const bln0 = inv?.bulan || (b.harga && nt0 ? Math.max(1, Math.round(nt0.jumlah / b.harga)) : 1);
+  const jum0 = nt0 ? nt0.jumlah : inv ? inv.jumlah : Number(b.harga || 0) * bln0;
+  const kd0 = nt0?.kaedah && KAEDAH.includes(nt0.kaedah) ? nt0.kaedah : "Pindahan bank";
+  const months = [...new Set([1, 2, 3, 6, 12, bln0])].sort((a, b) => a - b);
+  modal(`${nt0 ? "Sahkan bayaran" : "Lanjut langganan"} — ${esc(c.nama)}`, `<form id="rf">
+   <div class="note small">Tarikh tamat semasa: <b>${fmt(cur)}</b> · Harga: <b>${RM(b.harga)}</b>/bulan${inv ? ` · Invois <b>${esc(inv.no)}</b> (${RM(inv.jumlah)})` : ""}${nt0 ? `<br>Notis klinik: ${RM(nt0.jumlah)} · ${esc(nt0.kaedah || "")} · rujukan <b>${esc(nt0.rujukan)}</b>` : ""}</div>
+   ${nt0 ? `<div class="note warn small">Semak akaun bank / DuitNow anda dahulu bahawa bayaran ini benar-benar diterima sebelum mengesahkan.</div>` : ""}
+   <div class="row2"><div><label>Tempoh dilanjutkan</label><select name="bln">${months.map(n => `<option value="${n}" ${n === bln0 ? "selected" : ""}>${n} bulan</option>`).join("")}</select></div>
+   <div><label>Jumlah dibayar (RM) *</label><input name="jumlah" type="number" min="0" step="0.01" required value="${Number(jum0 || 0).toFixed(2)}"></div></div>
+   <div class="row2"><div><label>Tarikh bayaran *</label><input name="tarikh" type="date" required value="${esc(nt0?.tarikh || iso(new Date()))}"></div>
+   <div><label>Kaedah</label><select name="kaedah">${KAEDAH.map(k => `<option ${k === kd0 ? "selected" : ""}>${k}</option>`).join("")}</select></div></div>
+   <label>No. rujukan / resit</label><input name="rujukan" placeholder="cth: DuitNow ref 123456" value="${esc(nt0?.rujukan || "")}">
+   <label>Catatan</label><input name="catatan" value="${esc(inv ? "Invois " + inv.no : "")}">
+   <label style="display:flex;gap:8px;align-items:center;font-weight:600;color:var(--ink)"><input type="checkbox" name="resit" checked style="width:auto"> Jana resit (boleh dilihat admin klinik)</label>
    <div class="note" id="newT"></div>
-  </form>`, `<button class="btn" data-x2>Batal</button><button class="btn pri" id="saveR">Rekod bayaran &amp; lanjut</button>`);
+  </form>`, `<button class="btn" data-x2>Batal</button><button class="btn pri" id="saveR">${nt0 ? "✔ Sahkan &amp; lanjut" : "Rekod bayaran &amp; lanjut"}</button>`);
   $("[data-x2]").onclick = closeModal;
   const f = $("#rf");
   const calc = () => { const base = cur && cur > new Date() ? cur : new Date(); const nt = addMonths(base, Number(f.bln.value)); nt.setHours(23, 59, 59); $("#newT").innerHTML = `Tarikh tamat baharu: <b>${fmt(nt)}</b>`; return nt; };
-  f.bln.onchange = () => { f.jumlah.value = (Number(b.harga || 0) * Number(f.bln.value)).toFixed(2); calc(); }; calc();
+  f.bln.onchange = () => { if (!nt0) f.jumlah.value = (Number(b.harga || 0) * Number(f.bln.value)).toFixed(2); calc(); }; calc();
   $("#saveR").onclick = async () => { if (!f.reportValidity()) return; const nt = calc(); $("#saveR").disabled = true;
-    try { const batch = fb.writeBatch(db);
-      batch.set(fb.doc(fb.collection(db, "payments")), { clinicId: id, namaKlinik: c.nama, jumlah: Number(f.jumlah.value), tarikh: fb.Timestamp.fromDate(parseIso(f.tarikh.value)), kaedah: f.kaedah.value, rujukan: f.rujukan.value.trim(), catatan: f.catatan.value.trim(), bulan: Number(f.bln.value), tamatLama: c.tamat || null, tamatBaharu: fb.Timestamp.fromDate(nt), olehUid: S.user.uid, createdAt: fb.serverTimestamp() });
+    try { const batch = fb.writeBatch(db); const pref = fb.doc(fb.collection(db, "payments"));
+      const pay = { clinicId: id, namaKlinik: c.nama, jumlah: Number(f.jumlah.value), tarikh: fb.Timestamp.fromDate(parseIso(f.tarikh.value)), kaedah: f.kaedah.value, rujukan: f.rujukan.value.trim(), catatan: f.catatan.value.trim(), bulan: Number(f.bln.value), tamatLama: c.tamat || null, tamatBaharu: fb.Timestamp.fromDate(nt), olehUid: S.user.uid, invoiceId: inv?.id || null, noticeId: nt0?.id || null, createdAt: fb.serverTimestamp() };
+      batch.set(pref, pay);
       batch.update(fb.doc(db, "clinics", id), { tamat: fb.Timestamp.fromDate(nt), status: c.status === "digantung" ? "digantung" : "aktif", updatedAt: fb.serverTimestamp() });
-      await batch.commit(); await log("Bayaran & lanjut", `${id} · ${RM(f.jumlah.value)} · ${f.bln.value} bln → ${fmt(nt)}`);
-      closeModal(); toast("Bayaran direkod. Langganan dilanjutkan hingga " + fmt(nt), "ok"); await loadAll(); render();
+      if (inv) batch.update(fb.doc(db, "clinics", id, "invoices", inv.id), { status: "dibayar", paymentId: pref.id, dibayarPada: fb.serverTimestamp() });
+      if (nt0) batch.update(fb.doc(db, "clinics", id, "paymentNotices", nt0.id), { status: "disahkan", paymentId: pref.id, diprosesPada: fb.serverTimestamp() });
+      await batch.commit(); await log(nt0 ? "Sahkan notis bayaran" : "Bayaran & lanjut", `${id} · ${RM(f.jumlah.value)} · ${f.bln.value} bln → ${fmt(nt)}`);
+      let rc = null; if (f.resit.checked) { try { rc = await createReceipt(c, { ...pay, id: pref.id }, inv); } catch (e) { toast("Bayaran direkod tetapi resit gagal: " + e.message, "err"); } }
+      closeModal(); toast("Bayaran direkod. Langganan dilanjutkan hingga " + fmt(nt) + (rc ? ` · Resit ${rc.no}` : ""), "ok");
+      if (rc) DOCX.open(rc);
+      await loadAll(); render();
     } catch (e) { toast(e.message, "err"); $("#saveR").disabled = false; } };
 }
 
@@ -469,6 +488,156 @@ async function pServis() {
       await log("Kira penggunaan", `${jumlah} dokumen`); draw(); toast("Kiraan selesai", "ok");
     } catch (e) { toast(e.message, "err"); }
     btn.disabled = false; btn.textContent = "↻ Kira sekarang"; };
+}
+
+/*DOC-START*/
+/* ===== Dokumen invois / resit (boleh cetak / simpan PDF). Dikongsi oleh owner.html & app.html ===== */
+const DOCX = (() => {
+  const e = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const td = t => t?.toDate ? t.toDate() : (t && typeof t.seconds === "number" ? new Date(t.seconds * 1000) : (t ? new Date(t) : null));
+  const fd = d => { d = td(d); return d ? d.toLocaleDateString("ms-MY", { day: "numeric", month: "long", year: "numeric" }) : "—"; };
+  const rm = n => "RM " + Number(n || 0).toLocaleString("ms-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  function html(d) {
+    const p = d.penjual || {}, b = d.pembeli || {}, resit = d.jenis === "resit";
+    const items = (d.item || []).map((it, i) => `<tr><td>${i + 1}</td><td>${e(it.perihal)}</td><td class="r">${Number(it.kuantiti || 1)}</td><td class="r">${rm(it.harga)}</td><td class="r">${rm(Number(it.harga || 0) * Number(it.kuantiti || 1))}</td></tr>`).join("");
+    const st = d.status === "dibayar" || resit ? `<div class="stamp ok">${resit ? "DITERIMA" : "DIBAYAR"}</div>` : d.status === "batal" ? `<div class="stamp no">DIBATALKAN</div>` : "";
+    const pay = !resit && d.status !== "dibayar" && d.status !== "batal" ? `<div class="pay"><b>Cara pembayaran</b>${p.bank ? `<div>${e(p.bank)} · <b>${e(p.noAkaun)}</b> · ${e(p.namaAkaun)}</div>` : ""}${p.duitnowId ? `<div>DuitNow: <b>${e(p.duitnowId)}</b></div>` : ""}${d.pautanBayar ? `<div>Bayar dalam talian: <a href="${e(d.pautanBayar)}">${e(d.pautanBayar)}</a></div>` : ""}<div class="muted">Sila nyatakan <b>${e(d.no)}</b> sebagai rujukan bayaran.</div>${p.qr ? `<img src="${e(p.qr)}" alt="QR">` : ""}</div>` : "";
+    const rcpt = resit ? `<table class="kv"><tr><td>Tarikh bayaran</td><td>${fd(d.tarikhBayar)}</td></tr><tr><td>Kaedah</td><td>${e(d.kaedah || "—")}</td></tr><tr><td>No. rujukan</td><td>${e(d.rujukan || "—")}</td></tr>${d.invoiceNo ? `<tr><td>Bagi invois</td><td>${e(d.invoiceNo)}</td></tr>` : ""}<tr><td>Langganan sah hingga</td><td><b>${fd(d.tempohTamat)}</b></td></tr></table>` : "";
+    return `<!DOCTYPE html><html lang="ms"><head><meta charset="utf-8"><title>${e(d.no)} — ${e(b.nama)}</title><style>
+*{box-sizing:border-box}body{font-family:"Segoe UI",Arial,sans-serif;color:#1d2b33;margin:0;background:#eef2f4}.page{background:#fff;max-width:800px;margin:20px auto;padding:42px 48px;position:relative;box-shadow:0 4px 24px rgba(0,0,0,.08)}
+.top{display:flex;justify-content:space-between;gap:24px;border-bottom:3px solid #0b7f8a;padding-bottom:18px}.top h1{margin:0;font-size:30px;letter-spacing:.06em;color:#0b7f8a}.co b{font-size:17px}.co,.meta{font-size:13px;line-height:1.55}.meta{text-align:right}
+.two{display:flex;justify-content:space-between;gap:24px;margin:22px 0;font-size:13.5px;line-height:1.55}.lbl{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#6b7f88;font-weight:700}
+table.it{width:100%;border-collapse:collapse;font-size:13.5px}table.it th{background:#f1f6f7;text-align:left;padding:9px;font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:#55707a}table.it td{padding:9px;border-bottom:1px solid #e3eaed}.r{text-align:right}
+.tot{display:flex;justify-content:flex-end;margin-top:10px}.tot div{min-width:300px;display:flex;justify-content:space-between;gap:24px;padding:10px 12px;background:#0b7f8a;color:#fff;font-weight:800;font-size:16px;border-radius:6px}
+.kv{font-size:13.5px;margin-top:18px;border-collapse:collapse}.kv td{padding:5px 18px 5px 0}.kv td:first-child{color:#6b7f88}
+.pay{margin-top:22px;padding:14px 16px;border:1px dashed #9fc9cd;border-radius:8px;font-size:13.5px;line-height:1.7;position:relative}.pay img{position:absolute;right:14px;top:12px;width:110px;height:110px;object-fit:contain}.pay>b:first-child{display:block}
+.muted{color:#6b7f88}.note{margin-top:20px;font-size:12.5px;color:#55707a;white-space:pre-wrap}.foot{margin-top:34px;font-size:11.5px;color:#8a9aa1;text-align:center}
+.stamp{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-16deg);border:7px solid;border-radius:14px;padding:6px 26px;font-size:64px;font-weight:900;letter-spacing:.14em;opacity:.13;pointer-events:none;white-space:nowrap}.stamp.ok{color:#15803d}.stamp.no{color:#b91c1c}
+.bar{max-width:800px;margin:16px auto 0;display:flex;gap:8px;justify-content:flex-end}.bar button{border:0;background:#0b7f8a;color:#fff;padding:9px 16px;border-radius:8px;font:inherit;font-weight:600;cursor:pointer}
+@media print{body{background:#fff}.page{box-shadow:none;margin:0;max-width:none;padding:0}.bar{display:none}@page{margin:16mm}}
+</style></head><body><div class="bar"><button onclick="print()">🖨 Cetak / Simpan PDF</button></div><div class="page">${st}
+<div class="top"><div class="co">${p.logo ? `<img src="${e(p.logo)}" style="max-height:54px;max-width:180px;display:block;margin-bottom:6px">` : ""}<b>${e(p.syarikat || "—")}</b>${p.ssm ? ` <span class="muted">(${e(p.ssm)})</span>` : ""}<br>${e(p.alamat || "").replace(/\n/g, "<br>")}${p.telefon ? `<br>Tel: ${e(p.telefon)}` : ""}${p.emel ? ` · ${e(p.emel)}` : ""}</div>
+<div class="meta"><h1>${resit ? "RESIT" : "INVOIS"}</h1><div><b>${e(d.no)}</b></div><div>Tarikh: ${fd(d.dikeluarkan)}</div>${!resit && d.tarikhAkhir ? `<div>Tarikh akhir bayaran: <b>${fd(d.tarikhAkhir)}</b></div>` : ""}</div></div>
+<div class="two"><div><div class="lbl">${resit ? "Diterima daripada" : "Kepada"}</div><b>${e(b.nama)}</b>${b.negeri ? `<br>${e(b.negeri)}` : ""}${b.pegawai ? `<br>u.p.: ${e(b.pegawai)}` : ""}</div><div style="text-align:right"><div class="lbl">Tempoh langganan</div>${fd(d.tempohMula)} – ${fd(d.tempohTamat)}</div></div>
+<table class="it"><thead><tr><th>#</th><th>Perihal</th><th class="r">Kuantiti</th><th class="r">Harga</th><th class="r">Jumlah</th></tr></thead><tbody>${items}</tbody></table>
+<div class="tot"><div><span>${resit ? "Jumlah diterima" : "Jumlah perlu dibayar"}</span><span>${rm(d.jumlah)}</span></div></div>
+${rcpt}${pay}${d.nota ? `<div class="note">${e(d.nota)}</div>` : ""}${p.notaKaki ? `<div class="note">${e(p.notaKaki)}</div>` : ""}
+<div class="foot">${resit ? "Resit ini dijana oleh komputer dan tidak memerlukan tandatangan." : "Invois ini dijana oleh komputer dan tidak memerlukan tandatangan."}</div></div></body></html>`;
+  }
+  function open(d) { const w = window.open("", "_blank"); if (!w) { alert("Pelayar menyekat tetingkap baharu. Benarkan pop-up untuk laman ini."); return; } w.document.open(); w.document.write(html(d)); w.document.close(); }
+  return { html, open, rm, fd, td };
+})();
+/*DOC-END*/
+
+/* ============ Fasa 3: invois, resit, notis bayaran, perniagaan ============ */
+const BIZ_PUBLIC = ["syarikat", "telefon", "emel", "bank", "noAkaun", "namaAkaun", "duitnowId", "qr", "arahan"];
+const penjual = () => { const b = S.biz || {}; return { syarikat: b.syarikat || "", ssm: b.ssm || "", alamat: b.alamat || "", telefon: b.telefon || "", emel: b.emel || "", bank: b.bank || "", noAkaun: b.noAkaun || "", namaAkaun: b.namaAkaun || "", duitnowId: b.duitnowId || "", qr: b.qr || "", logo: b.logo || "", notaKaki: b.notaKaki || "" }; };
+const pembeli = c => ({ nama: c.nama, negeri: c.negeri || "", pegawai: S.billing[c.id]?.namaAdmin || "" });
+async function nextNo(kind) {
+  const y = new Date().getFullYear(), field = `${kind}-${y}`, pre = kind === "resit" ? (S.biz?.prefixResit || "RES") : (S.biz?.prefixInvois || "INV");
+  const n = await fb.runTransaction(db, async tx => { const ref = fb.doc(db, "ownerConfig", "counters"); const s = await tx.get(ref); const v = (s.exists() ? (s.data()[field] || 0) : 0) + 1; tx.set(ref, { [field]: v }, { merge: true }); return v; });
+  return `${pre}-${y}-${String(n).padStart(4, "0")}`;
+}
+async function loadNotices() {
+  const out = [];
+  await Promise.all(S.clinics.map(async c => { try { const s = await fb.getDocs(fb.query(fb.collection(db, "clinics", c.id, "paymentNotices"), fb.where("status", "==", "menunggu"))); s.docs.forEach(d => out.push({ id: d.id, clinicId: c.id, ...d.data() })); } catch (e) { console.warn("notices", c.id, e); } }));
+  S.notices = out.sort((a, b) => (toD(a.createdAt) || 0) - (toD(b.createdAt) || 0)); updateInvBadge();
+}
+function updateInvBadge() { const b = $("#invBadge"); if (!b) return; const n = (S.notices || []).length; b.textContent = n; b.classList.toggle("hidden", !n); }
+async function loadInvoices() {
+  const out = [];
+  await Promise.all(S.clinics.map(async c => { const s = await fb.getDocs(fb.query(fb.collection(db, "clinics", c.id, "invoices"), fb.orderBy("dikeluarkan", "desc"), fb.limit(60))); s.docs.forEach(d => out.push({ id: d.id, clinicId: c.id, ...d.data() })); }));
+  S.invoices = out.sort((a, b) => (toD(b.dikeluarkan) || 0) - (toD(a.dikeluarkan) || 0));
+}
+async function createReceipt(c, pay, inv) {
+  const no = await nextNo("resit");
+  const d = { jenis: "resit", no, status: "dibayar", dikeluarkan: fb.Timestamp.fromDate(new Date()), penjual: penjual(), pembeli: pembeli(c),
+    item: inv?.item?.length ? inv.item : [{ perihal: `Langganan Sistem Jadual MO — ${pay.bulan} bulan`, kuantiti: 1, harga: pay.jumlah }],
+    jumlah: pay.jumlah, tempohMula: pay.tamatLama && toD(pay.tamatLama) > new Date() ? pay.tamatLama : fb.Timestamp.fromDate(new Date()), tempohTamat: pay.tamatBaharu,
+    tarikhBayar: pay.tarikh, kaedah: pay.kaedah, rujukan: pay.rujukan, paymentId: pay.id, invoiceId: inv?.id || null, invoiceNo: inv?.no || null, nota: "" };
+  const ref = fb.doc(fb.collection(db, "clinics", c.id, "invoices")); await fb.setDoc(ref, d);
+  await fb.updateDoc(fb.doc(db, "payments", pay.id), { resitNo: no, resitId: ref.id });
+  return { id: ref.id, clinicId: c.id, ...d };
+}
+
+function invoiceForm(clinicId) {
+  const opts = S.clinics.map(c => `<option value="${esc(c.id)}" ${c.id === clinicId ? "selected" : ""}>${esc(c.nama)}</option>`).join("");
+  modal("Invois baharu", `<form id="if">
+   <div class="row2"><div><label>Klinik *</label><select name="cid">${opts}</select></div><div><label>Tempoh (bulan)</label><select name="bln">${[1, 2, 3, 6, 12].map(n => `<option>${n}</option>`).join("")}</select></div></div>
+   <div class="row3"><div><label>Tempoh mula</label><input name="mula" type="date" required></div><div><label>Tempoh tamat</label><input name="tamat" type="date" required></div><div><label>Tarikh akhir bayaran</label><input name="akhir" type="date" required></div></div>
+   <div class="row2"><div><label>Perihal</label><input name="perihal" required></div><div><label>Jumlah (RM) *</label><input name="jumlah" type="number" min="0.01" step="0.01" required></div></div>
+   <label>Pautan bayaran dalam talian (pilihan — cth. pautan bil ToyyibPay / Billplz)</label><input name="pautan" type="url" placeholder="https://…">
+   <label>Nota pada invois (pilihan)</label><textarea name="nota" rows="2"></textarea>
+   ${S.biz?.syarikat ? "" : `<div class="note warn">Maklumat perniagaan belum diisi. Isi di menu <b>🏢 Perniagaan</b> supaya nama syarikat &amp; akaun bank tertera pada invois.</div>`}
+  </form>`, `<button class="btn" data-x2>Batal</button><button class="btn pri" id="saveI">Jana invois</button>`);
+  $("[data-x2]").onclick = closeModal; const f = $("#if");
+  const fill = () => { const c = S.clinics.find(x => x.id === f.cid.value), b = S.billing[c.id] || {}, n = Number(f.bln.value); const cur = toD(c.tamat); const mula = cur && cur > new Date() ? new Date(cur.getTime() + 864e5) : new Date(); const tamat = addMonths(mula, n); tamat.setDate(tamat.getDate() - 1);
+    f.mula.value = iso(mula); f.tamat.value = iso(tamat); f.akhir.value = iso(cur && cur > new Date() ? cur : new Date(Date.now() + 7 * 864e5)); f.perihal.value = `Langganan Sistem Jadual MO (${b.pelan || "Standard"}) — ${n} bulan`; f.jumlah.value = (Number(b.harga || 0) * n).toFixed(2); };
+  f.cid.onchange = fill; f.bln.onchange = fill; fill();
+  $("#saveI").onclick = async () => { if (!f.reportValidity()) return; $("#saveI").disabled = true;
+    try { const c = S.clinics.find(x => x.id === f.cid.value); const no = await nextNo("invois");
+      const d = { jenis: "invois", no, status: "belum_bayar", dikeluarkan: fb.Timestamp.fromDate(new Date()), tarikhAkhir: fb.Timestamp.fromDate(parseIso(f.akhir.value)), penjual: penjual(), pembeli: pembeli(c),
+        item: [{ perihal: f.perihal.value.trim(), kuantiti: 1, harga: Number(f.jumlah.value) }], jumlah: Number(f.jumlah.value), bulan: Number(f.bln.value),
+        tempohMula: fb.Timestamp.fromDate(parseIso(f.mula.value)), tempohTamat: fb.Timestamp.fromDate(parseIso(f.tamat.value)), pautanBayar: f.pautan.value.trim(), nota: f.nota.value.trim() };
+      const ref = fb.doc(fb.collection(db, "clinics", c.id, "invoices")); await fb.setDoc(ref, d); await log("Jana invois", `${no} · ${c.nama} · ${RM(d.jumlah)}`);
+      closeModal(); toast(`Invois ${no} dijana — admin klinik boleh melihatnya di halaman Langganan.`, "ok"); DOCX.open(d); if (S.page === "invois") pInvois();
+    } catch (e) { toast(e.message, "err"); $("#saveI").disabled = false; } };
+}
+
+async function rejectNotice(n) {
+  const c = S.clinics.find(x => x.id === n.clinicId);
+  modal("Tolak notis bayaran", `<p><b>${esc(c?.nama)}</b> · ${RM(n.jumlah)} · rujukan ${esc(n.rujukan)}</p><label>Sebab (dipaparkan kepada admin klinik)</label><input id="rs" placeholder="cth: bayaran tidak ditemui dalam akaun">`, `<button class="btn" data-x2>Batal</button><button class="btn danger" id="rj">Tolak</button>`);
+  $("[data-x2]").onclick = closeModal;
+  $("#rj").onclick = async () => { try { await fb.updateDoc(fb.doc(db, "clinics", n.clinicId, "paymentNotices", n.id), { status: "ditolak", sebabTolak: $("#rs").value.trim(), diprosesPada: fb.serverTimestamp() }); await log("Tolak notis bayaran", `${c?.nama} · ${n.rujukan}`); closeModal(); await loadNotices(); render(); toast("Notis ditolak", "ok"); } catch (e) { toast(e.message, "err"); } };
+}
+function noticeTable() {
+  const L = S.notices || [];
+  return L.length ? `<div class="tw"><table><thead><tr><th>Diterima</th><th>Klinik</th><th class="num">Jumlah</th><th>Tarikh bayar</th><th>Kaedah</th><th>Rujukan</th><th>Invois</th><th></th></tr></thead><tbody>${L.map(n => { const c = S.clinics.find(x => x.id === n.clinicId); return `<tr><td>${toD(n.createdAt) ? toD(n.createdAt).toLocaleString("ms-MY") : "—"}<div class="muted small">${esc(n.nama || "")}</div></td><td><b>${esc(c?.nama || n.clinicId)}</b></td><td class="num"><b>${RM(n.jumlah)}</b></td><td>${esc(n.tarikh || "")}</td><td>${esc(n.kaedah || "")}</td><td>${esc(n.rujukan)}${n.catatan ? `<div class="muted small" style="white-space:normal">${esc(n.catatan)}</div>` : ""}</td><td>${esc(n.invoiceNo || "—")}</td><td><button class="btn sm pri" data-nok="${esc(n.clinicId)}/${esc(n.id)}">✔ Sahkan</button> <button class="btn sm danger" data-nno="${esc(n.clinicId)}/${esc(n.id)}">Tolak</button></td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">Tiada notis bayaran menunggu.</div>`;
+}
+function bindNotices() {
+  const get = v => { const [cid, id] = v.split("/"); return S.notices.find(n => n.clinicId === cid && n.id === id); };
+  $$("[data-nok]").forEach(b => b.onclick = async () => { const n = get(b.dataset.nok); let inv = null; if (n.invoiceId) { try { const s = await fb.getDoc(fb.doc(db, "clinics", n.clinicId, "invoices", n.invoiceId)); if (s.exists()) inv = { id: s.id, ...s.data() }; } catch (e) {} } renewForm(n.clinicId, { notice: n, invoice: inv }); });
+  $$("[data-nno]").forEach(b => b.onclick = () => rejectNotice(get(b.dataset.nno)));
+}
+
+async function pInvois() {
+  $("#main").innerHTML = head("Invois & Resit", "Jana invois, sahkan notis bayaran daripada klinik, cetak resit", `<select id="fcI" style="width:auto"><option value="">Semua klinik</option>${S.clinics.map(c => `<option value="${esc(c.id)}">${esc(c.nama)}</option>`).join("")}</select><select id="fjI" style="width:auto"><option value="">Invois &amp; resit</option><option value="invois">Invois sahaja</option><option value="resit">Resit sahaja</option></select><button class="btn pri" id="newI">+ Invois baharu</button>`) +
+   `<div class="card"><h3>📨 Notis bayaran daripada klinik (menunggu pengesahan)</h3><div id="ntab">${noticeTable()}</div></div><div class="card"><h3>🧾 Dokumen</h3><div id="itab"><div class="empty">Memuatkan…</div></div></div>`;
+  bindNotices(); $("#newI").onclick = () => invoiceForm();
+  try { await loadInvoices(); } catch (e) { $("#itab").innerHTML = `<div class="note err">${esc(e.message)}</div>`; return; }
+  const SB = { belum_bayar: `<span class="badge b-tangguh">Belum bayar</span>`, dibayar: `<span class="badge b-aktif">Dibayar</span>`, batal: `<span class="badge b-digantung">Batal</span>` };
+  const draw = () => { const cid = $("#fcI").value, j = $("#fjI").value; const L = S.invoices.filter(d => (!cid || d.clinicId === cid) && (!j || d.jenis === j));
+    $("#itab").innerHTML = L.length ? `<div class="tw"><table><thead><tr><th>No.</th><th>Jenis</th><th>Tarikh</th><th>Klinik</th><th>Tempoh</th><th class="num">Jumlah</th><th>Status</th><th></th></tr></thead><tbody>${L.map(d => `<tr><td><b>${esc(d.no)}</b></td><td>${d.jenis === "resit" ? "Resit" : "Invois"}</td><td>${fmt(toD(d.dikeluarkan))}</td><td>${esc(d.pembeli?.nama || d.clinicId)}</td><td class="small">${fmt(toD(d.tempohMula))} – ${fmt(toD(d.tempohTamat))}</td><td class="num">${RM(d.jumlah)}</td><td>${d.jenis === "resit" ? `<span class="badge b-aktif">Resit</span>` : SB[d.status] || esc(d.status)}</td><td><button class="btn sm" data-view="${esc(d.clinicId)}/${esc(d.id)}">👁 Lihat / PDF</button>${d.jenis === "invois" && d.status === "belum_bayar" ? ` <button class="btn sm pri" data-paid="${esc(d.clinicId)}/${esc(d.id)}">Tanda dibayar</button> <button class="btn sm danger" data-void="${esc(d.clinicId)}/${esc(d.id)}">Batal</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">Tiada dokumen.</div>`;
+    const get = v => { const [c, id] = v.split("/"); return S.invoices.find(d => d.clinicId === c && d.id === id); };
+    $$("[data-view]").forEach(b => b.onclick = () => DOCX.open(get(b.dataset.view)));
+    $$("[data-paid]").forEach(b => b.onclick = () => { const d = get(b.dataset.paid); renewForm(d.clinicId, { invoice: d }); });
+    $$("[data-void]").forEach(b => b.onclick = async () => { const d = get(b.dataset.void); if (!(await confirmBox(`Batalkan invois <b>${esc(d.no)}</b>?`, "Batalkan"))) return; try { await fb.updateDoc(fb.doc(db, "clinics", d.clinicId, "invoices", d.id), { status: "batal" }); await log("Batal invois", d.no); d.status = "batal"; draw(); } catch (e) { toast(e.message, "err"); } });
+  };
+  $("#fcI").onchange = draw; $("#fjI").onchange = draw; draw();
+}
+
+function readImage(file, max = 360) { return new Promise((res, rej) => { if (!file) return res(""); if (file.size > 3e6) return rej(new Error("Imej terlalu besar (maks 3 MB).")); const r = new FileReader(); r.onerror = () => rej(r.error); r.onload = () => { const im = new Image(); im.onload = () => { const k = Math.min(1, max / Math.max(im.width, im.height)); const cv = document.createElement("canvas"); cv.width = Math.round(im.width * k); cv.height = Math.round(im.height * k); const x = cv.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, cv.width, cv.height); x.drawImage(im, 0, 0, cv.width, cv.height); res(cv.toDataURL("image/png")); }; im.onerror = () => rej(new Error("Fail bukan imej.")); im.src = r.result; }; r.readAsDataURL(file); }); }
+function pPerniagaan() {
+  const b = S.biz || {};
+  const I = (n, l, ph = "", t = "text") => `<div><label>${l}</label><input name="${n}" type="${t}" value="${esc(b[n] || "")}" placeholder="${ph}"></div>`;
+  $("#main").innerHTML = head("Maklumat Perniagaan", "Dipaparkan pada invois, resit dan halaman Langganan klinik") + `<form id="bf" class="card">
+   <fieldset><legend>Syarikat / penjual</legend><div class="row2">${I("syarikat", "Nama syarikat / perniagaan *")}${I("ssm", "No. SSM (pilihan)")}</div>
+    <label>Alamat</label><textarea name="alamat" rows="2">${esc(b.alamat || "")}</textarea><div class="row2">${I("telefon", "Telefon", "012-3456789")}${I("emel", "Emel", "", "email")}</div></fieldset>
+   <fieldset><legend>Cara pembayaran (dipaparkan kepada admin klinik)</legend><div class="row3">${I("bank", "Bank", "Maybank")}${I("noAkaun", "No. akaun")}${I("namaAkaun", "Nama pemegang akaun")}</div>
+    <div class="row2">${I("duitnowId", "DuitNow ID (pilihan)", "no. telefon / MyKad / SSM")}<div><label>QR DuitNow (pilihan)</label><input type="file" name="qrf" accept="image/*">${b.qr ? `<img src="${esc(b.qr)}" style="height:70px;margin-top:6px;border:1px solid var(--line);border-radius:6px"> <label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" name="qrDel" style="width:auto">buang</label>` : ""}</div></div>
+    <label>Arahan tambahan kepada klinik (pilihan)</label><textarea name="arahan" rows="2" placeholder="cth: Hantar notis bayaran dalam sistem selepas membuat pindahan.">${esc(b.arahan || "")}</textarea></fieldset>
+   <fieldset><legend>Invois &amp; resit</legend><div class="row3">${I("prefixInvois", "Awalan no. invois", "INV")}${I("prefixResit", "Awalan no. resit", "RES")}<div><label>Logo (pilihan)</label><input type="file" name="logof" accept="image/*">${b.logo ? `<img src="${esc(b.logo)}" style="height:40px;margin-top:6px"> <label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" name="logoDel" style="width:auto">buang</label>` : ""}</div></div>
+    <label>Nota kaki (pilihan)</label><textarea name="notaKaki" rows="2" placeholder="cth: Terima kasih atas sokongan anda.">${esc(b.notaKaki || "")}</textarea></fieldset>
+   <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" id="prev">👁 Pratonton invois</button><button class="btn pri" id="saveB">Simpan</button></div></form>`;
+  const collect = async () => { const f = $("#bf"); const d = {}; ["syarikat", "ssm", "alamat", "telefon", "emel", "bank", "noAkaun", "namaAkaun", "duitnowId", "arahan", "prefixInvois", "prefixResit", "notaKaki"].forEach(k => d[k] = f[k].value.trim());
+    d.qr = f.qrDel?.checked ? "" : (f.qrf.files[0] ? await readImage(f.qrf.files[0], 360) : (b.qr || ""));
+    d.logo = f.logoDel?.checked ? "" : (f.logof.files[0] ? await readImage(f.logof.files[0], 300) : (b.logo || ""));
+    d.prefixInvois = (d.prefixInvois || "INV").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8) || "INV"; d.prefixResit = (d.prefixResit || "RES").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8) || "RES"; return d; };
+  $("#prev").onclick = async () => { try { const d = await collect(); const old = S.biz; S.biz = d; const c = S.clinics[0] || { nama: "Klinik Contoh", negeri: "Perak", id: "x" }; DOCX.open({ jenis: "invois", no: `${d.prefixInvois}-${new Date().getFullYear()}-0000`, status: "belum_bayar", dikeluarkan: new Date(), tarikhAkhir: new Date(Date.now() + 7 * 864e5), penjual: penjual(), pembeli: pembeli(c), item: [{ perihal: "Langganan Sistem Jadual MO — 1 bulan (contoh)", kuantiti: 1, harga: 150 }], jumlah: 150, tempohMula: new Date(), tempohTamat: addMonths(new Date(), 1), nota: "PRATONTON" }); S.biz = old; } catch (e) { toast(e.message, "err"); } };
+  $("#bf").onsubmit = async e => { e.preventDefault(); if (!$("#bf").reportValidity()) return; if (!$("#bf").syarikat.value.trim()) return toast("Isi nama syarikat.", "err"); $("#saveB").disabled = true;
+    try { const d = await collect(); const pub = Object.fromEntries(BIZ_PUBLIC.map(k => [k, d[k] || ""]));
+      await fb.setDoc(fb.doc(db, "ownerConfig", "business"), d); await fb.setDoc(fb.doc(db, "publicConfig", "payment"), pub); S.biz = d; await log("Kemas kini maklumat perniagaan"); toast("Disimpan", "ok"); pPerniagaan();
+    } catch (err) { toast(err.message, "err"); $("#saveB").disabled = false; } };
 }
 
 /* ============ Migrasi ============ */

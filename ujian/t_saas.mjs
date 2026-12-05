@@ -25,7 +25,7 @@ async function load(search) {
   R(`import(SDK+"firebase-app.js"), import(SDK+"firebase-auth.js"), import(SDK+"firebase-firestore.js")`, `globalThis.__fbFresh(),{},{}`);
   R("function confirmDialog(", "const confirmDialog=(...a)=>globalThis.__confirm(...a);function _confirmDialog(");
   R("function toast(msg,type=\"\"){", "function toast(msg,type=\"\"){globalThis.__toasts.push({msg,type});return;");
-  src += `\n;globalThis.__T={state,get CID(){return CID},get CLOCK(){return CLOCK},CL,appLink,loadCore,saveDoc:typeof saveDoc!=="undefined"?saveDoc:null,syncLoginDirectory,addRecord:typeof addRecord!=="undefined"?addRecord:null,fb,get db(){return db}};`;
+  src += `\n;globalThis.__T={state,get CID(){return CID},get CLOCK(){return CLOCK},CL,appLink,loadCore,saveDoc:typeof saveDoc!=="undefined"?saveDoc:null,syncLoginDirectory,addRecord:typeof addRecord!=="undefined"?addRecord:null,fb,get db(){return db},renderLangganan,loadLangganan,DOCX,route};`;
   const out = DIR + "app_saas_test.mjs"; fs.writeFileSync(out, src);
   await import("file:///" + out + "?v=" + Date.now() + Math.random());
   return globalThis.__T;
@@ -90,5 +90,31 @@ seed("kk-x", null); T = await load("?k=kk-x"); ok(T.CLOCK === "tiada", "klinik t
 seed("kk-x", null); globalThis.localStorage.setItem("jmo-clinic", ""); T = await load(""); ok(T.CID === null && T.CLOCK === "tiada", "tiada ?k= dan tiada simpanan → 'tiada'");
 seed("kk-x", null); T = await load("?k=../../users"); ok(T.CID === null, "kod tidak sah (laluan) ditolak");
 globalThis.localStorage.setItem("jmo-clinic", "kk-alpha"); seed("kk-alpha", { nama: "A", status: "aktif", tamat: future }); T = await load(""); ok(T.CID === "kk-alpha", "kod klinik diingati daripada lawatan lepas");
+
+
+section("Fasa 3: notis bayaran semasa tamat");
+seed("kk-t3", { nama: "Klinik T3", status: "aktif", tamat: past(10), tangguhHari: 7 });
+T = await load("?k=kk-t3");
+let e3 = null; try { await T.fb.addDoc(T.fb.collection(T.db, "paymentNotices"), { jumlah: 150, status: "menunggu" }); } catch (x) { e3 = x; }
+ok(!e3 && Object.keys(store).some(k => k.startsWith("clinics/kk-t3/paymentNotices/")), "mod baca sahaja: notis bayaran MASIH boleh dihantar", e3?.message);
+e3 = null; try { await T.fb.addDoc(T.fb.collection(T.db, "leaves"), {}); } catch (x) { e3 = x; } ok(!!e3, "mod baca sahaja: koleksi lain masih ditolak");
+
+section("Fasa 3: halaman Langganan");
+seed("kk-l", { nama: "Klinik L", singkatan: "KK L", status: "aktif", tamat: future, tangguhHari: 7 });
+store["publicConfig/payment"] = { syarikat: "Syarikat Contoh", bank: "Maybank", noAkaun: "5123", namaAkaun: "Syarikat Contoh", duitnowId: "0123456789" };
+store["clinics/kk-l/invoices/i1"] = { jenis: "invois", no: "INV-2026-0001", status: "belum_bayar", jumlah: 150, dikeluarkan: { seconds: 1764900000 }, tempohMula: { seconds: 1764900000 }, tempohTamat: { seconds: 1767500000 }, item: [{ perihal: "Langganan", kuantiti: 1, harga: 150 }], penjual: { syarikat: "Syarikat Contoh" }, pembeli: { nama: "Klinik L" } };
+store["clinics/kk-l/invoices/r1"] = { jenis: "resit", no: "RES-2026-0001", status: "dibayar", jumlah: 150, dikeluarkan: { seconds: 1764000000 } };
+T = await load("?k=kk-l"); await asAdmin(T, "kk-l");
+const lh = T.renderLangganan();
+ok(/Langganan/.test(lh) && /Aktif/.test(lh) && /id="lgPaid"/.test(lh), "halaman Langganan: status & butang Saya telah bayar");
+await T.loadLangganan(); const box = document.querySelector("#langBox").innerHTML;
+ok(/INV-2026-0001/.test(box) && /RES-2026-0001/.test(box) && /Belum bayar/.test(box), "senarai invois & resit klinik dipaparkan");
+ok(/Maybank/.test(box) && /5123/.test(box) && /0123456789/.test(box), "cara pembayaran daripada publicConfig/payment");
+ok(/1 invois belum dibayar/.test(box), "amaran invois belum dibayar");
+T.state.role = "mo"; T.route("langganan"); ok(T.state.route === "dashboard", "MO biasa tidak boleh buka halaman Langganan");
+const dh = T.DOCX.html(store["clinics/kk-l/invoices/i1"]);
+ok(/INVOIS/.test(dh) && /INV-2026-0001/.test(dh) && /RM 150.00/.test(dh) && /Klinik L/.test(dh) && !/<script/i.test(dh), "dokumen invois boleh cetak dijana");
+ok(/RESIT/.test(T.DOCX.html({ ...store["clinics/kk-l/invoices/r1"], kaedah: "DuitNow", rujukan: "X1" })), "dokumen resit dijana");
+ok(!/<img src="javascript/.test(T.DOCX.html({ jenis: "invois", no: "<b>x</b>", penjual: { syarikat: "<script>alert(1)</script>" }, pembeli: { nama: "\"><img>" } })) && /&lt;script&gt;/.test(T.DOCX.html({ jenis: "invois", no: "n", penjual: { syarikat: "<script>" }, pembeli: {} })), "teks dalam dokumen di-escape");
 
 process.exit(summary() ? 1 : 0);
