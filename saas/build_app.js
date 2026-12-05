@@ -52,6 +52,13 @@ rep('auth = fb.getAuth(app); db = fb.getFirestore(app);',
    for(const k of ["setDoc","updateDoc","addDoc","deleteDoc","runTransaction","createUserWithEmailAndPassword"]){const f=fb[k];fb[k]=(...a)=>Promise.reject(new Error(LOCK_MSG[CLOCK]))}
    const wb=fb.writeBatch;fb.writeBatch=(...a)=>{const b=wb(...a);b.commit=()=>Promise.reject(new Error(LOCK_MSG[CLOCK]));return b}}`);
 
+/* ---- 4b. Sesi tamat semasa tukar PIN: elak ralat "auth of null" ---- */
+rep('try{await fb.updatePassword(state.user,a);await markPinSet();closeModal();',
+    'try{const cu=auth&&auth.currentUser;if(!cu){closeModal();toast(SESI_TAMAT,"error");return}await fb.updatePassword(cu,a);await markPinSet();closeModal();');
+rep('await fb.reauthenticateWithCredential(state.user,cred);await fb.updatePassword(state.user,pw.next.value);',
+    'const cu=auth&&auth.currentUser;if(!cu){toast(SESI_TAMAT,"error");return}await fb.reauthenticateWithCredential(cu,cred);await fb.updatePassword(cu,pw.next.value);');
+rep('const LOCK_MSG={', 'const SESI_TAMAT="Sesi log masuk anda telah tamat (mungkin akaun lain log masuk dalam tab lain). Sila log masuk semula, kemudian tetapkan PIN di Profil.";const LOCK_MSG={');
+
 /* ---- 5. Paparan jenama, sepanduk langganan, sembunyi Panduan Firebase ---- */
 rep('</style>', `[data-route="bantuan"]{display:none!important}
 #subBanner{position:sticky;top:0;z-index:60;padding:9px 16px;font-size:13.5px;font-weight:600;text-align:center}

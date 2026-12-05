@@ -4,7 +4,7 @@ Object.assign(fb,{signInWithEmailAndPassword:async(a,e,p)=>{calls.push(["signin"
  updatePassword:async(u,p)=>calls.push(["update",p]),sendPasswordResetEmail:async(a,e)=>calls.push(["reset",e]),
  EmailAuthProvider:{credential:(e,p)=>({e,p})},reauthenticateWithCredential:async(u,c)=>{calls.push(["reauth",c.e,c.p]);if(c.p!=="482916")throw Object.assign(new Error("x"),{code:"auth/wrong-password"})},
  initializeApp:()=>({}),getAuth:()=>({}),createUserWithEmailAndPassword:async(a,e,p)=>{calls.push(["create",e,p]);return {user:{uid:"newmo",delete:async()=>{}}}},signOut:async()=>{}});
-reset();globalThis.__auth={};
+reset();globalThis.__auth={get currentUser(){return globalThis.__T?.state?.user}};
 store["users/admin"]={nama:"Admin KK",role:"admin",aktif:true,emel:"admin@x.my"};
 store["users/m1"]={uid:"m1",nama:"Dr. Aina",role:"mo",aktif:true,urutan:1,emel:"aina@x.my"};
 store["users/m2"]={uid:"m2",nama:"Dr. Badrul",role:"mo",aktif:false,urutan:2,emel:"b@x.my"};

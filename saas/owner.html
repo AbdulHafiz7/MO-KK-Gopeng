@@ -127,7 +127,9 @@ const SERVICE_LINKS = {
 const SDK = "https://www.gstatic.com/firebasejs/10.14.1/";
 const [appMod, authMod, fsMod] = await Promise.all([import(SDK+"firebase-app.js"), import(SDK+"firebase-auth.js"), import(SDK+"firebase-firestore.js")]);
 const fb = {...appMod, ...authMod, ...fsMod};
-const app = fb.initializeApp(firebaseConfig);
+/* Nama app tersendiri → sesi log masuk pemilik disimpan berasingan dan TIDAK menjejaskan
+   sesi sistem klinik (app.html / index.html) yang dibuka dalam tab lain pada domain yang sama. */
+const app = fb.initializeApp(firebaseConfig, "konsol-pemilik");
 const auth = fb.getAuth(app), db = fb.getFirestore(app);
 const PID = firebaseConfig.projectId;
 
