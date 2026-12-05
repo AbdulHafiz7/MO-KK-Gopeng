@@ -96,6 +96,7 @@ legend{font-weight:700;font-size:13px;padding:0 6px}
   <h2>Konsol Pemilik</h2><small>Jadual MO · Multi-klinik</small>
   <nav id="nav">
    <button data-p="dash" class="on">📊 Dashboard</button>
+   <button data-p="permohonan">📥 Permohonan <span class="nb hidden" id="appBadge">0</span></button>
    <button data-p="klinik">🏥 Klinik &amp; Langganan</button>
    <button data-p="bayaran">💳 Bayaran</button>
    <button data-p="invois">🧾 Invois <span class="nb hidden" id="invBadge">0</span></button>
@@ -161,7 +162,7 @@ function closeModal() { $("#modal").classList.add("hidden"); $("#modal").innerHT
 function confirmBox(text, ok = "Ya") { return new Promise(r => { modal("Pengesahan", `<p>${text}</p>`, `<button class="btn" id="cN">Batal</button><button class="btn pri" id="cY">${ok}</button>`); $("#cN").onclick = () => { closeModal(); r(false); }; $("#cY").onclick = () => { closeModal(); r(true); }; }); }
 
 /* ============ state ============ */
-const S = { user: null, clinics: [], billing: {}, payments: [], counts: {}, logs: [], page: "dash", config: {}, reminders: [], biz: {}, notices: [], invoices: [] };
+const S = { user: null, clinics: [], billing: {}, payments: [], counts: {}, logs: [], page: "dash", config: {}, reminders: [], biz: {}, notices: [], invoices: [], apps: [] };
 
 /* ============ Peringatan langganan (Spark: separa automatik melalui wa.me) ============ */
 const DEFAULT_MILESTONES = [14, 7, 3, 1, 0, -3];
@@ -198,6 +199,7 @@ async function loadAll() {
   updateBadge();
   try { const bz = await fb.getDoc(fb.doc(db, "ownerConfig", "business")); S.biz = bz.exists() ? bz.data() : {}; } catch (e) { console.warn("biz", e); }
   await loadNotices();
+  await loadApps();
   await Promise.all(S.clinics.map(async c => { try { const r = await fb.getCountFromServer(fb.collection(db, "clinics", c.id, "users")); S.counts[c.id] = r.data().count; } catch (e) { S.counts[c.id] = "?"; } }));
 }
 
@@ -218,7 +220,7 @@ fb.onAuthStateChanged(auth, async u => {
 });
 $$("#nav button").forEach(b => b.onclick = () => { S.page = b.dataset.p; $$("#nav button").forEach(x => x.classList.toggle("on", x === b)); render(); });
 function head(t, sub, tools = "") { return `<div class="head"><div><h1>${t}</h1><p>${sub}</p></div><div class="tools">${tools}</div></div>`; }
-function render() { ({ dash: pDash, klinik: pKlinik, bayaran: pBayaran, peringatan: pPeringatan, invois: pInvois, perniagaan: pPerniagaan, servis: pServis, migrasi: pMigrasi, log: pLog })[S.page](); }
+function render() { ({ dash: pDash, permohonan: pPermohonan, klinik: pKlinik, bayaran: pBayaran, peringatan: pPeringatan, invois: pInvois, perniagaan: pPerniagaan, servis: pServis, migrasi: pMigrasi, log: pLog })[S.page](); }
 
 /* ============ Dashboard ============ */
 function pDash() {
@@ -245,6 +247,7 @@ function pDash() {
    <div class="stat"><span>Kutipan tahun ${y}</span><b>${RM(pYr)}</b></div>
   </div>
   ${S.notices.length ? `<div class="note" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span>📨 <b>${S.notices.length} notis bayaran</b> daripada klinik menunggu pengesahan.</span><button class="btn sm pri" id="goInv">Semak</button></div>` : ""}
+  ${appsNew().length ? `<div class="note" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span>📥 <b>${appsNew().length} permohonan klinik baharu</b> menunggu semakan.</span><button class="btn sm pri" id="goApp">Semak</button></div>` : ""}
   ${dueToday().length ? `<div class="note warn" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span>🔔 <b>${dueToday().length} peringatan langganan</b> perlu dihantar hari ini.</span><button class="btn sm pri" id="goRem">Buka Peringatan</button></div>` : ""}
   <div class="card"><h3>⏰ Perlu tindakan: tamat dalam 30 hari / telah tamat</h3>
    ${soon.length ? `<div class="tw"><table><thead><tr><th>Klinik</th><th>Status</th><th>Tarikh tamat</th><th class="num">Hari</th><th>Harga</th><th></th></tr></thead><tbody>${soon.map(({ c, s }) => { const d = daysTo(toD(c.tamat)); return `<tr><td><b>${esc(c.nama)}</b><div class="muted small">${esc(c.id)}</div></td><td>${badge(s)}</td><td>${fmt(toD(c.tamat))}</td><td class="num" style="color:${d < 0 ? "var(--err)" : d <= 7 ? "var(--warn)" : "inherit"}">${d}</td><td>${RM(S.billing[c.id]?.harga)}</td><td><button class="btn sm pri" data-renew="${esc(c.id)}">Lanjut / bayaran</button> <button class="btn sm" data-remind="${esc(c.id)}">💬 Peringatan WA</button></td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">Tiada langganan yang hampir tamat. 👍</div>`}
@@ -253,6 +256,7 @@ function pDash() {
   $("#reload").onclick = async () => { await loadAll(); render(); toast("Dikemas kini", "ok"); };
   $("#addC").onclick = () => clinicForm();
   const gi = $("#goInv"); if (gi) gi.onclick = () => $('[data-p="invois"]').click();
+  const ga = $("#goApp"); if (ga) ga.onclick = () => $('[data-p="permohonan"]').click();
   const gr = $("#goRem"); if (gr) gr.onclick = () => $('[data-p="peringatan"]').click();
   bindRow();
 }
@@ -282,18 +286,18 @@ function pKlinik() {
   $("#q").oninput = draw; $("#addC").onclick = () => clinicForm(); draw();
 }
 
-function clinicForm(id) {
-  const c = id ? S.clinics.find(x => x.id === id) : null, b = id ? (S.billing[id] || {}) : {};
-  const t = c ? toD(c.tamat) : addMonths(new Date(), 1);
-  modal(c ? "Edit klinik" : "Tambah klinik baharu", `<form id="cf">
+function clinicForm(id, pre = null) {
+  const c = id ? S.clinics.find(x => x.id === id) : null, b = id ? (S.billing[id] || {}) : (pre?.bill || {});
+  const t = c ? toD(c.tamat) : (pre?.tamat || addMonths(new Date(), 1)); const P = pre || {};
+  modal(c ? "Edit klinik" : P.appId ? "Luluskan permohonan → cipta klinik" : "Tambah klinik baharu", `<form id="cf">
    <fieldset><legend>Maklumat klinik</legend>
-    <div class="row2"><div><label>Kod klinik (untuk pautan) *</label><input name="id" required pattern="[a-z0-9][a-z0-9-]{1,39}" placeholder="cth: kk-gopeng" value="${esc(c?.id || "")}" ${c ? "disabled" : ""}><div class="muted small">huruf kecil, nombor, sengkang. Tidak boleh diubah.</div></div>
-    <div><label>Negeri</label><select name="negeri">${NEGERI.map(n => `<option ${c?.negeri === n ? "selected" : ""}>${n}</option>`).join("")}</select></div></div>
-    <div class="row2"><div><label>Nama penuh *</label><input name="nama" required placeholder="Klinik Kesihatan …" value="${esc(c?.nama || "")}"></div>
-    <div><label>Nama ringkas *</label><input name="singkatan" required placeholder="KK …" value="${esc(c?.singkatan || "")}"></div></div>
+    <div class="row2"><div><label>Kod klinik (untuk pautan) *</label><input name="id" required pattern="[a-z0-9][a-z0-9-]{1,39}" placeholder="cth: kk-gopeng" value="${esc(c?.id || P.id || "")}" ${c ? "disabled" : ""}><div class="muted small">huruf kecil, nombor, sengkang. Tidak boleh diubah.</div></div>
+    <div><label>Negeri</label><select name="negeri">${NEGERI.map(n => `<option ${(c?.negeri || P.negeri) === n ? "selected" : ""}>${n}</option>`).join("")}</select></div></div>
+    <div class="row2"><div><label>Nama penuh *</label><input name="nama" required placeholder="Klinik Kesihatan …" value="${esc(c?.nama || P.nama || "")}"></div>
+    <div><label>Nama ringkas *</label><input name="singkatan" required placeholder="KK …" value="${esc(c?.singkatan || P.singkatan || "")}"></div></div>
    </fieldset>
    <fieldset><legend>Langganan</legend>
-    <div class="row3"><div><label>Status</label><select name="status">${["percubaan","aktif","digantung"].map(s => `<option value="${s}" ${(c?.status || "percubaan") === s ? "selected" : ""}>${ST_LABEL[s]}</option>`).join("")}</select></div>
+    <div class="row3"><div><label>Status</label><select name="status">${["percubaan","aktif","digantung"].map(s => `<option value="${s}" ${(c?.status || P.status || "percubaan") === s ? "selected" : ""}>${ST_LABEL[s]}</option>`).join("")}</select></div>
     <div><label>Tarikh tamat *</label><input name="tamat" type="date" required value="${t ? iso(t) : ""}"></div>
     <div><label>Tempoh tangguh (hari)</label><input name="tangguhHari" type="number" min="0" max="60" value="${c?.tangguhHari ?? 7}"></div></div>
     <div class="row3"><div><label>Pelan</label><input name="pelan" placeholder="Asas / Standard" value="${esc(b.pelan || "Standard")}"></div>
@@ -307,7 +311,7 @@ function clinicForm(id) {
    </fieldset>
    ${c ? "" : `<fieldset><legend>Admin pertama klinik</legend>
     <label style="display:flex;gap:8px;align-items:center;font-weight:600;color:var(--ink)"><input type="checkbox" name="noAdmin" style="width:auto"> Jangan cipta admin (klinik sedia ada yang akan dipindahkan melalui Migrasi Data)</label>
-    <div id="adminFields"><div class="row2"><div><label>Nama admin *</label><input name="aNama" placeholder="Dr. …"></div><div><label>Emel admin *</label><input name="aEmel" type="email"></div></div>
+    <div id="adminFields"><div class="row2"><div><label>Nama admin *</label><input name="aNama" placeholder="Dr. …" value="${esc(P.aNama || "")}"></div><div><label>Emel admin *</label><input name="aEmel" type="email" value="${esc(P.aEmel || "")}"></div></div>
     <div class="muted small" style="margin-top:6px">PIN awal 6 digit akan dijana secara rawak dan dipaparkan <b>sekali sahaja</b>.</div></div>
    </fieldset>`}
   </form>`, `<button class="btn" data-x2>Batal</button><button class="btn pri" id="saveC">${c ? "Simpan" : "Cipta klinik"}</button>`);
@@ -338,7 +342,8 @@ function clinicForm(id) {
           batch.set(fb.doc(db, "clinics", cid, "loginDirectory", uid), { nama, emel, role: "admin", urutan: 0, aktif: true });
           await batch.commit();
         }
-        await log("Tambah klinik", cid + (noAdmin ? " (tanpa admin)" : ""));
+        await log("Tambah klinik", cid + (noAdmin ? " (tanpa admin)" : "") + (P.appId ? " — permohonan " + P.appId.slice(0, 8).toUpperCase() : ""));
+        if (P.appId) { try { await fb.updateDoc(fb.doc(db, "applications", P.appId), { status: "diluluskan", clinicId: cid, diprosesPada: fb.serverTimestamp(), diprosesOleh: S.user.email }); } catch (e) { toast("Klinik dicipta, tetapi status permohonan gagal dikemas kini: " + e.message, "err"); } }
         const link = APP_URL + "?k=" + cid;
         modal("Klinik dicipta ✅", `<p><b>${esc(pub.nama)}</b> telah didaftarkan.</p>
          <label>Pautan sistem klinik</label><input value="${esc(link)}" readonly onclick="this.select()">
@@ -350,6 +355,62 @@ function clinicForm(id) {
       await loadAll(); render();
     } catch (e) { toast((e.code === "auth/email-already-in-use" ? "Emel admin sudah wujud dalam Authentication." : e.message), "err"); $("#saveC") && ($("#saveC").disabled = false); }
   };
+}
+
+/* ============ Fasa 4: Permohonan klinik baharu (daftar.html → applications) ============ */
+const DAFTAR_URL = new URL("daftar.html", location.href).href.split("?")[0];
+const APP_ST = { baru: "Baru", dihubungi: "Dihubungi", diluluskan: "Diluluskan", ditolak: "Ditolak" };
+const appBadgeHtml = s => `<span class="badge ${({ baru: "b-percubaan", dihubungi: "b-tangguh", diluluskan: "b-aktif", ditolak: "b-tamat" })[s] || ""}">${APP_ST[s] || esc(s)}</span>`;
+const appsNew = () => (S.apps || []).filter(a => a.status === "baru");
+function updateAppBadge() { const b = $("#appBadge"); if (!b) return; const n = appsNew().length; b.textContent = n; b.classList.toggle("hidden", !n); }
+async function loadApps() {
+  try { const q = await fb.getDocs(fb.query(fb.collection(db, "applications"), fb.orderBy("createdAt", "desc"), fb.limit(300))); S.apps = q.docs.map(d => ({ id: d.id, ...d.data() })); }
+  catch (e) { console.warn("applications", e); S.apps = []; }
+  updateAppBadge();
+}
+const refOf = a => a.id.slice(0, 8).toUpperCase();
+function uniqueKod(k) { k = (k || "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 40); if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(k)) return ""; const used = new Set(S.clinics.map(c => c.id)); if (!used.has(k)) return k; for (let i = 2; i < 100; i++) { const x = (k.slice(0, 36) + "-" + i); if (!used.has(x)) return x; } return ""; }
+function pPermohonan() {
+  const tabs = ["baru", "dihubungi", "diluluskan", "ditolak", "semua"]; S.appTab = S.appTab || "baru";
+  const cnt = k => k === "semua" ? S.apps.length : S.apps.filter(a => a.status === k).length;
+  const list = S.apps.filter(a => S.appTab === "semua" || a.status === S.appTab);
+  $("#main").innerHTML = head("Permohonan klinik", "Klinik baharu yang mendaftar melalui halaman awam", `<button class="btn" id="cpDaftar">🔗 Salin pautan pendaftaran</button><a class="btn" href="${DAFTAR_URL}" target="_blank">↗ Buka halaman</a><button class="btn" id="reloadA">↻ Muat semula</button>`) + `
+  <div class="note">Kongsi pautan <b>${esc(DAFTAR_URL)}</b> kepada bakal pelanggan. Permohonan baharu muncul di sini. <b>Luluskan</b> membuka borang “Tambah klinik” yang sudah diisi — semak, kemudian cipta klinik &amp; admin pertama.</div>
+  <div class="tools" style="margin-bottom:12px">${tabs.map(k => `<button class="btn sm ${S.appTab === k ? "pri" : ""}" data-tab="${k}">${k === "semua" ? "Semua" : APP_ST[k]} (${cnt(k)})</button>`).join("")}</div>
+  <div class="card tw">${list.length ? `<table><thead><tr><th>Diterima</th><th>Rujukan</th><th>Klinik</th><th>Pemohon</th><th class="num">MO</th><th>Jenis</th><th>Status</th><th>Tindakan</th></tr></thead><tbody>${list.map(a => `<tr>
+    <td>${fmt(toD(a.createdAt))}</td><td><code>${refOf(a)}</code></td>
+    <td><b>${esc(a.namaKlinik)}</b><div class="muted small">${esc(a.negeri)}${a.kod ? " · kod: " + esc(a.kod) : ""}</div></td>
+    <td>${esc(a.nama)}<div class="muted small">${esc(a.emel)} · ${esc(a.telefon)}</div></td>
+    <td class="num">${Number(a.bilMO) || "—"}</td><td>${a.jenis === "langganan" ? "Langganan" : "Percubaan"}</td>
+    <td>${appBadgeHtml(a.status)}${a.clinicId ? `<div class="muted small">→ ${esc(a.clinicId)}</div>` : ""}</td>
+    <td><button class="btn sm" data-view="${a.id}">Lihat</button> ${a.status === "baru" || a.status === "dihubungi" ? `<button class="btn sm pri" data-ok="${a.id}">Luluskan</button> <button class="btn sm danger" data-no="${a.id}">Tolak</button>` : ""}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">Tiada permohonan${S.appTab === "semua" ? "" : " dalam kategori ini"}.</div>`}</div>`;
+  $$("[data-tab]").forEach(b => b.onclick = () => { S.appTab = b.dataset.tab; pPermohonan(); });
+  $("#cpDaftar").onclick = async () => { try { await navigator.clipboard.writeText(DAFTAR_URL); toast("Pautan disalin", "ok"); } catch (e) { toast(DAFTAR_URL); } };
+  $("#reloadA").onclick = async () => { await loadApps(); pPermohonan(); };
+  $$("[data-view]").forEach(b => b.onclick = () => viewApp(b.dataset.view));
+  $$("[data-ok]").forEach(b => b.onclick = () => approveApp(b.dataset.ok));
+  $$("[data-no]").forEach(b => b.onclick = () => rejectApp(b.dataset.no));
+}
+function viewApp(id) {
+  const a = S.apps.find(x => x.id === id); if (!a) return; const tel = phoneWa(a.telefon);
+  const wa = `Salam ${a.nama}, terima kasih atas permohonan Sistem Jadual MO untuk ${a.namaKlinik} (rujukan ${refOf(a)}). `;
+  const row = (k, v) => `<tr><td class="muted">${k}</td><td style="white-space:normal">${v}</td></tr>`;
+  modal(`Permohonan ${refOf(a)}`, `<table>${row("Status", appBadgeHtml(a.status) + (a.sebab ? ` <span class="muted small">— ${esc(a.sebab)}</span>` : ""))}${row("Diterima", fmt(toD(a.createdAt)))}${row("Klinik", `<b>${esc(a.namaKlinik)}</b> (${esc(a.singkatan)})`)}${row("Negeri", esc(a.negeri))}${row("Kod dicadangkan", esc(a.kod || "—"))}${row("Anggaran MO", Number(a.bilMO) || "—")}${row("Pemohon", `${esc(a.nama)}${a.jawatan ? ` — ${esc(a.jawatan)}` : ""}`)}${row("Emel", esc(a.emel))}${row("Telefon", esc(a.telefon))}${row("Jenis", a.jenis === "langganan" ? "Terus melanggan" : "Percubaan percuma")}${row("Catatan", esc(a.catatan || "—"))}${a.clinicId ? row("Klinik dicipta", esc(a.clinicId)) : ""}${a.diprosesOleh ? row("Diproses", `${esc(a.diprosesOleh)} · ${fmt(toD(a.diprosesPada))}`) : ""}</table>`,
+    `${tel ? `<a class="btn" target="_blank" href="https://wa.me/${tel}?text=${encodeURIComponent(wa)}">💬 WhatsApp</a>` : ""}<a class="btn" href="mailto:${encodeURIComponent(a.emel)}?subject=${encodeURIComponent("Permohonan Sistem Jadual MO " + refOf(a))}">✉ Emel</a>${a.status === "baru" ? `<button class="btn" id="mkC">Tanda dihubungi</button>` : ""}<button class="btn danger" id="delA">Padam</button>`);
+  const mk = $("#mkC"); if (mk) mk.onclick = async () => { try { await fb.updateDoc(fb.doc(db, "applications", id), { status: "dihubungi", diprosesPada: fb.serverTimestamp(), diprosesOleh: S.user.email }); a.status = "dihubungi"; await log("Permohonan dihubungi", refOf(a) + " " + a.namaKlinik); closeModal(); updateAppBadge(); pPermohonan(); } catch (e) { toast(e.message, "err"); } };
+  $("#delA").onclick = async () => { if (!(await confirmBox(`Padam permohonan <b>${esc(a.namaKlinik)}</b> secara kekal? Ini tidak boleh dibatalkan.`, "Padam"))) return; try { await fb.deleteDoc(fb.doc(db, "applications", id)); S.apps = S.apps.filter(x => x.id !== id); await log("Padam permohonan", refOf(a) + " " + a.namaKlinik); updateAppBadge(); pPermohonan(); toast("Dipadam", "ok"); } catch (e) { toast(e.message, "err"); } };
+}
+function approveApp(id) {
+  const a = S.apps.find(x => x.id === id); if (!a) return;
+  const trial = Number(S.config.hariPercubaan ?? 14), tamat = new Date(); tamat.setDate(tamat.getDate() + (a.jenis === "langganan" ? 7 : trial));
+  clinicForm(null, { appId: id, id: uniqueKod(a.kod), nama: a.namaKlinik, singkatan: a.singkatan, negeri: a.negeri, status: "percubaan", tamat, aNama: a.nama, aEmel: a.emel,
+    bill: { pelan: "Standard", namaAdmin: a.nama, telefonAdmin: a.telefon, catatan: `Permohonan ${refOf(a)} · ${Number(a.bilMO) || "?"} MO · ${a.jenis === "langganan" ? "terus melanggan" : "percubaan"}${a.catatan ? " · " + a.catatan : ""}`.slice(0, 500) } });
+}
+function rejectApp(id) {
+  const a = S.apps.find(x => x.id === id); if (!a) return;
+  modal("Tolak permohonan", `<p>Tolak permohonan <b>${esc(a.namaKlinik)}</b>?</p><label>Sebab (untuk rekod dalaman)</label><textarea id="rsn" rows="3" maxlength="300"></textarea>`, `<button class="btn" data-x2>Batal</button><button class="btn danger" id="doRej">Tolak</button>`);
+  $("[data-x2]").onclick = closeModal;
+  $("#doRej").onclick = async () => { try { const sebab = $("#rsn").value.trim(); await fb.updateDoc(fb.doc(db, "applications", id), { status: "ditolak", sebab, diprosesPada: fb.serverTimestamp(), diprosesOleh: S.user.email }); Object.assign(a, { status: "ditolak", sebab }); await log("Tolak permohonan", refOf(a) + " " + a.namaKlinik); closeModal(); updateAppBadge(); pPermohonan(); toast("Permohonan ditolak", "ok"); } catch (e) { toast(e.message, "err"); } };
 }
 
 async function toggleSuspend(id) {

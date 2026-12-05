@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Daftar Klinik — Sistem Jadual MO</title>
+<style>
+:root{--ink:#14303a;--muted:#5d7480;--bg:#f3f6f8;--line:#dfe7eb;--pri:#0b7f8a;--pri-d:#09636b;--ok:#15803d;--err:#b91c1c}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;color:var(--ink);background:var(--bg);font-size:15px}
+button,input,select,textarea{font:inherit}
+.hidden{display:none!important}
+header{background:linear-gradient(135deg,#0b7f8a,#102a33);color:#fff;padding:38px 20px 70px;text-align:center}
+header h1{margin:0 0 6px;font-size:28px}
+header p{margin:0 auto;max-width:620px;color:#cfe8eb;line-height:1.55}
+.wrap{max-width:760px;margin:-46px auto 40px;padding:0 16px}
+.card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:24px 26px;box-shadow:0 10px 40px rgba(16,42,51,.08);margin-bottom:16px}
+.feat{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:6px}
+.feat div{background:#f1f8f9;border-radius:12px;padding:12px 14px;font-size:13.5px;line-height:1.45}
+.feat b{display:block;margin-bottom:2px}
+fieldset{border:1px solid var(--line);border-radius:14px;padding:8px 16px 16px;margin:14px 0}
+legend{font-weight:700;font-size:14px;padding:0 6px}
+label{display:block;font-size:13px;font-weight:600;color:var(--muted);margin:12px 0 4px}
+input,select,textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+input:focus,select:focus,textarea:focus{outline:2px solid #9fd8dd;border-color:var(--pri)}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.hint{font-size:12.5px;color:var(--muted);margin-top:4px}
+.hint.ok{color:var(--ok)}.hint.bad{color:var(--err)}
+.opt{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px}
+.opt label{margin:0;display:flex;gap:10px;align-items:flex-start;border:1.5px solid var(--line);border-radius:12px;padding:12px;cursor:pointer;color:var(--ink);font-weight:400}
+.opt input{width:auto;margin-top:3px}
+.opt label:has(input:checked){border-color:var(--pri);background:#eef8f9}
+.chk{display:flex;gap:10px;align-items:flex-start;font-weight:400;color:var(--ink);font-size:13.5px}
+.chk input{width:auto;margin-top:3px}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.btn{border:0;background:var(--pri);color:#fff;padding:12px 18px;border-radius:11px;font-weight:700;cursor:pointer;width:100%;margin-top:16px;font-size:15.5px}
+.btn:hover{background:var(--pri-d)}.btn:disabled{opacity:.55;cursor:not-allowed}
+.msg{margin-top:12px;padding:10px 12px;border-radius:10px;background:#fdecec;color:var(--err);font-size:14px}
+.done{text-align:center;padding:16px 0}
+.done .big{font-size:52px}
+.ref{font-family:ui-monospace,Consolas,monospace;font-size:20px;font-weight:800;letter-spacing:.12em;background:#f1f8f9;border-radius:10px;padding:8px 14px;display:inline-block;margin:8px 0}
+ol{line-height:1.7;padding-left:20px;text-align:left}
+footer{text-align:center;color:var(--muted);font-size:12.5px;padding-bottom:30px}
+@media(max-width:640px){.row2,.opt{grid-template-columns:1fr}.card{padding:18px}}
+</style>
+</head>
+<body>
+<header>
+ <h1>🩺 Sistem Jadual MO</h1>
+ <p>Jana jadual bertugas bulanan, urus cuti &amp; tukar sesi, dan maklumkan MO melalui WhatsApp — semuanya dalam satu sistem untuk klinik anda.</p>
+</header>
+<div class="wrap">
+ <div class="card" id="formCard">
+  <div class="feat">
+   <div><b>📅 Jadual automatik</b>Jana jadual bulanan mengikut giliran, cuti dan minimum staf.</div>
+   <div><b>🏖 Cuti &amp; tukar sesi</b>MO memohon dalam talian; admin lulus dengan satu klik.</div>
+   <div><b>📱 Mesra telefon</b>Log masuk dengan PIN 6 digit, boleh dipasang di skrin utama.</div>
+  </div>
+  <form id="f" novalidate>
+   <fieldset><legend>Maklumat klinik</legend>
+    <label>Nama penuh klinik *</label><input name="namaKlinik" required maxlength="100" placeholder="cth: Klinik Kesihatan Taman Bahagia">
+    <div class="row2">
+     <div><label>Nama ringkas *</label><input name="singkatan" required maxlength="30" placeholder="cth: KK Taman Bahagia"></div>
+     <div><label>Negeri *</label><select name="negeri" required><option value="">— pilih —</option></select></div>
+    </div>
+    <div class="row2">
+     <div><label>Kod pautan dicadangkan</label><input name="kod" maxlength="40" placeholder="cth: kk-taman-bahagia"><div class="hint" id="kodHint">Huruf kecil, nombor &amp; sengkang. Menjadi sebahagian pautan sistem klinik anda.</div></div>
+     <div><label>Anggaran bilangan MO *</label><input name="bilMO" type="number" min="1" max="500" required placeholder="cth: 15"></div>
+    </div>
+   </fieldset>
+   <fieldset><legend>Pemohon (akan menjadi admin pertama)</legend>
+    <div class="row2">
+     <div><label>Nama penuh *</label><input name="nama" required maxlength="80" placeholder="Dr. …"></div>
+     <div><label>Jawatan</label><input name="jawatan" maxlength="60" placeholder="cth: Pegawai Perubatan / Ketua Klinik"></div>
+    </div>
+    <div class="row2">
+     <div><label>Emel *</label><input name="emel" type="email" required maxlength="100" autocomplete="email"><div class="hint">Digunakan sebagai akaun log masuk admin.</div></div>
+     <div><label>No. telefon (WhatsApp) *</label><input name="telefon" required maxlength="20" placeholder="012-3456789" autocomplete="tel"></div>
+    </div>
+   </fieldset>
+   <fieldset><legend>Jenis permohonan</legend>
+    <div class="opt">
+     <label><input type="radio" name="jenis" value="percubaan" checked><span><b>Percubaan percuma</b><br><span class="hint">Cuba sistem dahulu sebelum melanggan.</span></span></label>
+     <label><input type="radio" name="jenis" value="langganan"><span><b>Terus melanggan</b><br><span class="hint">Invois akan dikeluarkan selepas akaun disediakan.</span></span></label>
+    </div>
+    <label>Catatan / soalan (pilihan)</label><textarea name="catatan" rows="3" maxlength="1000"></textarea>
+   </fieldset>
+   <div class="hp" aria-hidden="true"><label>Laman web</label><input name="website" tabindex="-1" autocomplete="off"></div>
+   <label class="chk"><input type="checkbox" name="setuju" required> Saya mengesahkan maklumat di atas adalah benar dan bersetuju untuk dihubungi berkenaan permohonan ini.</label>
+   <button class="btn" id="sendBtn">Hantar permohonan</button>
+   <div class="msg hidden" id="msg"></div>
+  </form>
+ </div>
+ <div class="card hidden" id="doneCard">
+  <div class="done">
+   <div class="big">✅</div>
+   <h2 style="margin:6px 0">Permohonan diterima</h2>
+   <p class="hint" style="font-size:14px">No. rujukan anda:</p>
+   <div class="ref" id="refNo">—</div>
+   <ol>
+    <li>Kami akan menyemak permohonan dan menghubungi anda melalui WhatsApp atau emel, biasanya dalam 1–2 hari bekerja.</li>
+    <li>Selepas diluluskan, anda akan menerima <b>pautan sistem klinik</b> dan <b>PIN awal</b> admin secara peribadi.</li>
+    <li>Log masuk, tukar PIN, kemudian ikut bab <b>Setup Awal</b> dalam nota panduan pengguna.</li>
+   </ol>
+   <p class="hint">Simpan no. rujukan ini untuk sebarang pertanyaan.</p>
+  </div>
+ </div>
+</div>
+<footer>Sistem Jadual MO</footer>
+
+<script type="module">
+const firebaseConfig = {
+  apiKey: "AIzaSyAGMdjz2BJjZb7R3j9JAXv1KZkZtqC7_Lw",
+  authDomain: "kk-gopeng---jadual-mo.firebaseapp.com",
+  projectId: "kk-gopeng---jadual-mo",
+  storageBucket: "kk-gopeng---jadual-mo.firebasestorage.app",
+  messagingSenderId: "1002079882481",
+  appId: "1:1002079882481:web:6c6f9d6b2dce91e74e6d50"
+};
+const NEGERI = ["Johor","Kedah","Kelantan","Melaka","Negeri Sembilan","Pahang","Perak","Perlis","Pulau Pinang","Sabah","Sarawak","Selangor","Terengganu","WP Kuala Lumpur","WP Labuan","WP Putrajaya"];
+const $ = s => document.querySelector(s);
+const f = $("#f");
+f.negeri.insertAdjacentHTML("beforeend", NEGERI.map(n => `<option>${n}</option>`).join(""));
+const KOD_RE = /^[a-z0-9][a-z0-9-]{1,39}$/;
+const slug = s => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/klinik kesihatan/g, "kk").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+let kodTouched = false;
+f.kod.oninput = () => { kodTouched = true; checkKod(); };
+f.singkatan.oninput = () => { if (!kodTouched) { f.kod.value = slug(f.singkatan.value); checkKod(); } };
+
+let fbx = null;
+async function getFb() {
+  if (fbx) return fbx;
+  const SDK = "https://www.gstatic.com/firebasejs/10.14.1/";
+  const [a, s] = await Promise.all([import(SDK + "firebase-app.js"), import(SDK + "firebase-firestore.js")]);
+  const app = a.initializeApp(firebaseConfig, "daftar");
+  return fbx = { ...s, db: s.getFirestore(app) };
+}
+let kodTimer;
+function checkKod() {
+  const h = $("#kodHint"), v = f.kod.value.trim();
+  clearTimeout(kodTimer); h.className = "hint";
+  if (!v) { h.textContent = "Huruf kecil, nombor & sengkang. Menjadi sebahagian pautan sistem klinik anda."; return; }
+  if (!KOD_RE.test(v)) { h.className = "hint bad"; h.textContent = "Hanya huruf kecil, nombor dan sengkang (2–40 aksara)."; return; }
+  h.textContent = "Menyemak…";
+  kodTimer = setTimeout(async () => {
+    try { const x = await getFb(); const d = await x.getDoc(x.doc(x.db, "clinics", v));
+      if (f.kod.value.trim() !== v) return;
+      h.className = d.exists() ? "hint bad" : "hint ok"; h.textContent = d.exists() ? "Kod ini sudah digunakan — sila pilih kod lain." : "✓ Kod tersedia (muktamad selepas diluluskan).";
+    } catch (e) { h.textContent = "Kod akan disemak semasa permohonan diluluskan."; }
+  }, 450);
+}
+const phoneOk = t => { const d = String(t).replace(/\D/g, ""); return d.length >= 9 && d.length <= 13; };
+
+f.onsubmit = async e => {
+  e.preventDefault();
+  const msg = $("#msg"); msg.classList.add("hidden");
+  const err = t => { msg.textContent = t; msg.classList.remove("hidden"); };
+  if (!f.checkValidity()) { f.reportValidity(); return; }
+  if (f.website.value) return; // perangkap bot
+  const kod = f.kod.value.trim().toLowerCase();
+  if (kod && !KOD_RE.test(kod)) return err("Kod pautan tidak sah.");
+  if (!phoneOk(f.telefon.value)) return err("No. telefon tidak sah.");
+  const last = Number(localStorage.getItem("jmo-daftar-t") || 0);
+  if (Date.now() - last < 60e3) return err("Permohonan baru sahaja dihantar. Sila tunggu sebentar sebelum menghantar lagi.");
+  $("#sendBtn").disabled = true; $("#sendBtn").textContent = "Menghantar…";
+  try {
+    const x = await getFb();
+    const data = {
+      namaKlinik: f.namaKlinik.value.trim(), singkatan: f.singkatan.value.trim(), negeri: f.negeri.value, kod,
+      bilMO: Math.round(Number(f.bilMO.value)), nama: f.nama.value.trim(), jawatan: f.jawatan.value.trim(),
+      emel: f.emel.value.trim().toLowerCase(), telefon: f.telefon.value.trim(), jenis: f.jenis.value,
+      catatan: f.catatan.value.trim(), status: "baru", createdAt: x.serverTimestamp()
+    };
+    const ref = await x.addDoc(x.collection(x.db, "applications"), data);
+    localStorage.setItem("jmo-daftar-t", String(Date.now()));
+    $("#refNo").textContent = ref.id.slice(0, 8).toUpperCase();
+    $("#formCard").classList.add("hidden"); $("#doneCard").classList.remove("hidden"); scrollTo(0, 0);
+  } catch (e2) {
+    console.error(e2);
+    err("Permohonan gagal dihantar. Sila semak sambungan internet dan cuba lagi." + (e2.code ? ` (${e2.code})` : ""));
+  }
+  $("#sendBtn").disabled = false; $("#sendBtn").textContent = "Hantar permohonan";
+};
+</script>
+</body>
+</html>
