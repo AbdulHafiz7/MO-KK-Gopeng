@@ -1,0 +1,16 @@
+{
+  "name": "jadual-mo-functions",
+  "description": "Cloud Functions Fasa 2: statistik perkhidmatan & peringatan langganan",
+  "private": true,
+  "main": "index.js",
+  "engines": { "node": "20" },
+  "scripts": {
+    "deploy": "firebase deploy --only functions",
+    "logs": "firebase functions:log"
+  },
+  "dependencies": {
+    "@google-cloud/monitoring": "^4.1.0",
+    "firebase-admin": "^12.7.0",
+    "firebase-functions": "^6.1.0"
+  }
+}

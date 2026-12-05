@@ -21,6 +21,10 @@ service cloud.firestore {
   match /billing/{cid} { allow read, write: if isOwner(); }
   match /payments/{id} { allow read, create, update: if isOwner(); allow delete: if false; }
   match /ownerLog/{id} { allow read, create: if isOwner(); allow update, delete: if false; }
+  // Fasa 2 (Spark): tetapan konsol, rekod peringatan langganan, rekod penggunaan
+  match /ownerConfig/{id} { allow read, write: if isOwner(); }
+  match /reminders/{id} { allow read, create, update: if isOwner(); allow delete: if false; }
+  match /ownerStats/{id} { allow read, create, update: if isOwner(); allow delete: if false; }
 
   // ---------------- Bahagian 2: Klinik ----------------
   function clinic(cid) { return get(/databases/$(database)/documents/clinics/$(cid)).data; }

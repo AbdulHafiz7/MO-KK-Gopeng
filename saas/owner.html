@@ -73,6 +73,8 @@ legend{font-weight:700;font-size:13px;padding:0 6px}
 #toast{position:fixed;right:16px;bottom:16px;display:flex;flex-direction:column;gap:8px;z-index:90}
 #toast div{background:var(--ink);color:#fff;padding:10px 14px;border-radius:10px;font-size:13.5px;max-width:360px}
 #toast div.err{background:var(--err)}#toast div.ok{background:var(--ok)}
+.nb{margin-left:auto;background:#ef4444;color:#fff;border-radius:99px;font-size:11px;font-weight:800;padding:1px 7px}
+.delta{font-size:11.5px;color:var(--muted)}.delta.up{color:var(--warn)}
 .prog{height:10px;background:#e5eef0;border-radius:99px;overflow:hidden;margin:8px 0}.prog i{display:block;height:100%;background:var(--pri);width:0}
 @media(max-width:820px){#app{grid-template-columns:1fr}aside{position:static;height:auto}aside .who{position:static;margin-top:10px}main{padding:16px}.row2,.row3{grid-template-columns:1fr}}
 </style>
@@ -96,7 +98,8 @@ legend{font-weight:700;font-size:13px;padding:0 6px}
    <button data-p="dash" class="on">📊 Dashboard</button>
    <button data-p="klinik">🏥 Klinik &amp; Langganan</button>
    <button data-p="bayaran">💳 Bayaran</button>
-   <button data-p="servis">🛰 Perkhidmatan</button>
+   <button data-p="peringatan">🔔 Peringatan <span class="nb hidden" id="remBadge">0</span></button>
+   <button data-p="servis">📈 Penggunaan</button>
    <button data-p="migrasi">📦 Migrasi Data</button>
    <button data-p="log">📝 Log Pemilik</button>
   </nav>
@@ -119,11 +122,6 @@ const firebaseConfig = {
 };
 /* Pautan sistem klinik (app.html). Tukar jika dihoskan di tempat lain. */
 const APP_URL = new URL("app.html", location.href).href.split("?")[0];
-const SERVICE_LINKS = {
-  cloudinary: "https://console.cloudinary.com/",
-  fonnte: "https://md.fonnte.com/new/device.php",
-  github: "https://github.com/"
-};
 const SDK = "https://www.gstatic.com/firebasejs/10.14.1/";
 const [appMod, authMod, fsMod] = await Promise.all([import(SDK+"firebase-app.js"), import(SDK+"firebase-auth.js"), import(SDK+"firebase-firestore.js")]);
 const fb = {...appMod, ...authMod, ...fsMod};
@@ -161,7 +159,27 @@ function closeModal() { $("#modal").classList.add("hidden"); $("#modal").innerHT
 function confirmBox(text, ok = "Ya") { return new Promise(r => { modal("Pengesahan", `<p>${text}</p>`, `<button class="btn" id="cN">Batal</button><button class="btn pri" id="cY">${ok}</button>`); $("#cN").onclick = () => { closeModal(); r(false); }; $("#cY").onclick = () => { closeModal(); r(true); }; }); }
 
 /* ============ state ============ */
-const S = { user: null, clinics: [], billing: {}, payments: [], counts: {}, logs: [], page: "dash" };
+const S = { user: null, clinics: [], billing: {}, payments: [], counts: {}, logs: [], page: "dash", config: {}, reminders: [] };
+
+/* ============ Peringatan langganan (Spark: separa automatik melalui wa.me) ============ */
+const DEFAULT_MILESTONES = [14, 7, 3, 1, 0, -3];
+const myKey = d => new Date(d.getTime() + 8 * 3600e3).toISOString().slice(0, 10); // tarikh waktu Malaysia
+const calDays = (t, now = new Date()) => Math.round((Date.parse(myKey(t)) - Date.parse(myKey(now))) / 864e5);
+const milestones = () => (Array.isArray(S.config.hariPeringatan) && S.config.hariPeringatan.length ? S.config.hariPeringatan : DEFAULT_MILESTONES).map(Number);
+function reminderDue(id, c, ms = milestones(), now = new Date()) { if (!c || c.status === "digantung") return null; const t = toD(c.tamat); if (!t) return null; const days = calDays(t, now); return ms.includes(days) ? { days, key: `${id}_${myKey(t)}_${days}` } : null; }
+function nextMilestone(c, ms = milestones(), now = new Date()) { const t = toD(c.tamat); if (!t || c.status === "digantung") return null; const days = calDays(t, now); const up = ms.filter(m => m < days).sort((a, b) => b - a)[0]; if (up === undefined) return null; return { inDays: days - up, milestone: up, date: new Date(t.getTime() - up * 864e5) }; }
+function reminderMessage(c, b, days) {
+  const tamat = fmt(toD(c.tamat)), g = Number(c.tangguhHari ?? 7);
+  const st = days > 1 ? `akan tamat pada *${tamat}* (${days} hari lagi)` : days === 1 ? `akan tamat *esok, ${tamat}*` : days === 0 ? `tamat *hari ini, ${tamat}*` : `telah tamat pada *${tamat}*. Sistem akan bertukar ke *mod baca sahaja* dalam ${Math.max(0, g + days)} hari`;
+  return [`Salam ${b?.namaAdmin || "Tuan/Puan"},`, ``, `Langganan *Sistem Jadual MO* untuk *${c.nama}* ${st}.`, b?.harga ? `Yuran: ${RM(b.harga)} sebulan.` : null, ``, `Sila hubungi kami untuk pembaharuan supaya sistem terus berfungsi tanpa gangguan.`, ``, `Terima kasih.`].filter(x => x !== null).join("\n");
+}
+const sentKeys = () => new Set(S.reminders.map(r => r.id));
+function dueToday() { const sk = sentKeys(); return S.clinics.map(c => ({ c, due: reminderDue(c.id, c) })).filter(x => x.due && !sk.has(x.due.key)); }
+function updateBadge() { const n = dueToday().length, b = $("#remBadge"); if (!b) return; b.textContent = n; b.classList.toggle("hidden", !n); }
+async function markReminder(c, due, status) { const b = S.billing[c.id] || {}; const tel = phoneWa(b.telefonAdmin);
+  await fb.setDoc(fb.doc(db, "reminders", due.key), { clinicId: c.id, nama: c.nama, hari: due.days, status, telefon: tel ? tel.replace(/\d(?=\d{4})/g, "•") : null, masa: fb.serverTimestamp(), oleh: S.user.email });
+  S.reminders.unshift({ id: due.key, clinicId: c.id, nama: c.nama, hari: due.days, status, masa: { toDate: () => new Date() }, oleh: S.user.email });
+  await log(status === "dihantar" ? "Peringatan WA dihantar" : "Peringatan dilangkau", `${c.nama} (${due.days} hari)`); updateBadge(); }
 async function log(tindakan, butiran = "") { try { await fb.addDoc(fb.collection(db, "ownerLog"), { uid: S.user.uid, emel: S.user.email, tindakan, butiran, masa: fb.serverTimestamp() }); } catch (e) { console.warn(e); } }
 
 async function loadAll() {
@@ -173,6 +191,9 @@ async function loadAll() {
   S.clinics = cs.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.nama || "").localeCompare(b.nama || ""));
   S.billing = Object.fromEntries(bs.docs.map(d => [d.id, d.data()]));
   S.payments = ps.docs.map(d => ({ id: d.id, ...d.data() }));
+  try { const [cf, rm] = await Promise.all([fb.getDoc(fb.doc(db, "ownerConfig", "main")), fb.getDocs(fb.query(fb.collection(db, "reminders"), fb.orderBy("masa", "desc"), fb.limit(300)))]);
+    S.config = cf.exists() ? cf.data() : {}; S.reminders = rm.docs.map(d => ({ id: d.id, ...d.data() })); } catch (e) { console.warn("config/reminders", e); }
+  updateBadge();
   await Promise.all(S.clinics.map(async c => { try { const r = await fb.getCountFromServer(fb.collection(db, "clinics", c.id, "users")); S.counts[c.id] = r.data().count; } catch (e) { S.counts[c.id] = "?"; } }));
 }
 
@@ -193,7 +214,7 @@ fb.onAuthStateChanged(auth, async u => {
 });
 $$("#nav button").forEach(b => b.onclick = () => { S.page = b.dataset.p; $$("#nav button").forEach(x => x.classList.toggle("on", x === b)); render(); });
 function head(t, sub, tools = "") { return `<div class="head"><div><h1>${t}</h1><p>${sub}</p></div><div class="tools">${tools}</div></div>`; }
-function render() { ({ dash: pDash, klinik: pKlinik, bayaran: pBayaran, servis: pServis, migrasi: pMigrasi, log: pLog })[S.page](); }
+function render() { ({ dash: pDash, klinik: pKlinik, bayaran: pBayaran, peringatan: pPeringatan, servis: pServis, migrasi: pMigrasi, log: pLog })[S.page](); }
 
 /* ============ Dashboard ============ */
 function pDash() {
@@ -219,12 +240,14 @@ function pDash() {
    <div class="stat"><span>Kutipan bulan ini</span><b>${RM(pMon)}</b></div>
    <div class="stat"><span>Kutipan tahun ${y}</span><b>${RM(pYr)}</b></div>
   </div>
+  ${dueToday().length ? `<div class="note warn" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span>🔔 <b>${dueToday().length} peringatan langganan</b> perlu dihantar hari ini.</span><button class="btn sm pri" id="goRem">Buka Peringatan</button></div>` : ""}
   <div class="card"><h3>⏰ Perlu tindakan: tamat dalam 30 hari / telah tamat</h3>
    ${soon.length ? `<div class="tw"><table><thead><tr><th>Klinik</th><th>Status</th><th>Tarikh tamat</th><th class="num">Hari</th><th>Harga</th><th></th></tr></thead><tbody>${soon.map(({ c, s }) => { const d = daysTo(toD(c.tamat)); return `<tr><td><b>${esc(c.nama)}</b><div class="muted small">${esc(c.id)}</div></td><td>${badge(s)}</td><td>${fmt(toD(c.tamat))}</td><td class="num" style="color:${d < 0 ? "var(--err)" : d <= 7 ? "var(--warn)" : "inherit"}">${d}</td><td>${RM(S.billing[c.id]?.harga)}</td><td><button class="btn sm pri" data-renew="${esc(c.id)}">Lanjut / bayaran</button> <button class="btn sm" data-remind="${esc(c.id)}">💬 Peringatan WA</button></td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">Tiada langganan yang hampir tamat. 👍</div>`}
   </div>
   <div class="card"><h3>💳 Bayaran terkini</h3>${payTable(S.payments.slice(0, 6))}</div>`;
   $("#reload").onclick = async () => { await loadAll(); render(); toast("Dikemas kini", "ok"); };
   $("#addC").onclick = () => clinicForm();
+  const gr = $("#goRem"); if (gr) gr.onclick = () => $('[data-p="peringatan"]').click();
   bindRow();
 }
 function bindRow() {
@@ -237,8 +260,7 @@ function bindRow() {
 function remind(id) {
   const c = S.clinics.find(x => x.id === id), b = S.billing[id] || {}; const tel = phoneWa(b.telefonAdmin);
   if (!tel) { toast("Tiada nombor telefon admin klinik. Edit klinik dahulu.", "err"); return; }
-  const d = daysTo(toD(c.tamat));
-  const msg = `Salam ${b.namaAdmin || "Tuan/Puan"},\n\nLangganan Sistem Jadual MO untuk *${c.nama}* ${d < 0 ? `telah tamat pada ${fmt(toD(c.tamat))}` : `akan tamat pada *${fmt(toD(c.tamat))}* (${d} hari lagi)`}.\n\nYuran: ${RM(b.harga)} sebulan.\nSila buat pembayaran untuk mengelakkan sistem bertukar ke mod baca sahaja.\n\nTerima kasih.`;
+  const msg = reminderMessage(c, b, calDays(toD(c.tamat)));
   window.open(`https://wa.me/${tel}?text=${encodeURIComponent(msg)}`, "_blank");
   log("Peringatan WA", c.nama);
 }
@@ -373,29 +395,80 @@ function pBayaran() {
     const url = URL.createObjectURL(new Blob(["﻿" + rows.map(r => r.map(q).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" })); const a = document.createElement("a"); a.href = url; a.download = `Bayaran-${$("#fy").value}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); };
 }
 
-/* ============ Perkhidmatan ============ */
-function pServis() {
-  const L = (t, u, d) => `<a href="${u}" target="_blank" rel="noopener"><span><b>${t}</b><div class="muted small">${d}</div></span><span>↗</span></a>`;
-  $("#main").innerHTML = head("Perkhidmatan", "Pautan pantas ke papan pemuka setiap perkhidmatan") + `
-  <div class="note warn"><b>Fasa 1:</b> pautan pantas sahaja. Statistik automatik (bacaan/tulisan Firestore, kuota Cloudinary, status peranti Fonnte) memerlukan backend (Cloud Functions) supaya kunci API tidak terdedah dalam pelayar — dirancang untuk <b>Fasa 2</b>.</div>
+/* ============ Peringatan ============ */
+function pPeringatan() {
+  const ms = milestones(), due = dueToday();
+  const upcoming = S.clinics.map(c => ({ c, n: nextMilestone(c) })).filter(x => x.n && x.n.inDays <= 30).sort((a, b) => a.n.inDays - b.n.inDays);
+  const ST = { dihantar: `<span class="badge b-aktif">Dihantar</span>`, dilangkau: `<span class="badge b-digantung">Dilangkau</span>` };
+  $("#main").innerHTML = head("Peringatan Langganan", "Peringatan WhatsApp kepada admin klinik pada hari-hari tertentu sebelum / selepas tarikh tamat") + `
+  <div class="note small">Pelan Spark tiada pelayan untuk menghantar WhatsApp secara automatik. Konsol ini <b>mengira siapa perlu diingatkan hari ini</b>; tekan <b>💬 Hantar WA</b> — WhatsApp dibuka dengan mesej siap ditulis — tekan hantar di WhatsApp, kemudian sahkan supaya ia direkod dan tidak berulang.</div>
+  <div class="card"><h3>📅 Hari ini (${fmt(new Date())})</h3>
+   ${due.length ? `<div class="tw"><table><thead><tr><th>Klinik</th><th>Tamat</th><th>Peringatan</th><th>Telefon admin</th><th></th></tr></thead><tbody>${due.map(({ c, due: d }) => { const b = S.billing[c.id] || {}; const tel = phoneWa(b.telefonAdmin); return `<tr><td><b>${esc(c.nama)}</b><div class="muted small">${esc(b.namaAdmin || "")}</div></td><td>${fmt(toD(c.tamat))}</td><td>${d.days > 0 ? `${d.days} hari sebelum` : d.days === 0 ? "Hari tamat" : `${-d.days} hari selepas`}</td><td>${tel ? esc(b.telefonAdmin) : `<span class="badge b-tamat">tiada</span>`}</td><td><button class="btn sm pri" data-send="${esc(c.id)}" ${tel ? "" : "disabled title='Edit klinik dan isi telefon admin'"}>💬 Hantar WA</button> <button class="btn sm" data-skip="${esc(c.id)}">Langkau</button></td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">Tiada peringatan perlu dihantar hari ini. 👍</div>`}
+  </div>
   <div class="row2">
-   <div class="card links"><h3>🔥 Firebase (${esc(PID)})</h3>
-    ${L("Penggunaan & kuota", `https://console.firebase.google.com/project/${PID}/usage`, "Bacaan, tulisan, storan berbanding had pelan")}
-    ${L("Firestore — Data", `https://console.firebase.google.com/project/${PID}/firestore/databases/-default-/data`, "Lihat koleksi clinics, payments, billing")}
-    ${L("Firestore — Rules", `https://console.firebase.google.com/project/${PID}/firestore/databases/-default-/rules`, "Tampal saas/firestore.rules di sini")}
-    ${L("Firestore — Usage", `https://console.firebase.google.com/project/${PID}/firestore/databases/-default-/usage`, "Graf bacaan/tulisan harian")}
-    ${L("Authentication — Users", `https://console.firebase.google.com/project/${PID}/authentication/users`, "Semua akaun pengguna semua klinik")}
-    ${L("Bil & pelan (Spark/Blaze)", `https://console.firebase.google.com/project/${PID}/usage/details`, "Kos dan had pelan")}
-   </div>
-   <div class="card links"><h3>☁️ Lain-lain</h3>
-    ${L("Cloudinary", SERVICE_LINKS.cloudinary, "Storan imej & kuota kredit")}
-    ${L("Fonnte (WhatsApp gateway)", SERVICE_LINKS.fonnte, "Status peranti, baki kuota mesej")}
-    ${L("GitHub", SERVICE_LINKS.github, "Repo & GitHub Pages (hos sistem)")}
-    ${L("Google Cloud — Monitoring", `https://console.cloud.google.com/monitoring?project=${PID}`, "Amaran kuota & penggunaan lanjutan")}
+   <div class="card"><h3>⏭ Akan datang (30 hari)</h3>${upcoming.length ? `<table><tbody>${upcoming.map(({ c, n }) => `<tr><td><b>${esc(c.nama)}</b></td><td>${fmt(n.date)}</td><td class="muted small">${n.milestone > 0 ? `${n.milestone} hari sebelum tamat` : n.milestone === 0 ? "hari tamat" : `${-n.milestone} hari selepas tamat`}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">Tiada.</div>`}</div>
+   <div class="card"><h3>⚙️ Tetapan</h3>
+    <label>Hari peringatan (dipisah koma; negatif = selepas tamat)</label><input id="msIn" value="${esc(ms.join(", "))}">
+    <div class="muted small" style="margin:6px 0 10px">Lalai: 14, 7, 3, 1, 0, -3</div>
+    <button class="btn pri" id="msSave">Simpan</button>
    </div>
   </div>
-  <div class="card"><h3>📈 Ringkasan dalaman</h3><div class="tw"><table><thead><tr><th>Klinik</th><th class="num">Pengguna</th><th>Status</th></tr></thead><tbody>${S.clinics.map(c => `<tr><td>${esc(c.nama)}</td><td class="num">${S.counts[c.id] ?? "—"}</td><td>${badge(effStatus(c))}</td></tr>`).join("") || `<tr><td colspan=3 class="empty">—</td></tr>`}</tbody></table></div>
-   <div class="muted small" style="margin-top:8px">Pelan percuma Spark: 50,000 bacaan & 20,000 tulisan sehari, 1 GiB storan — dikongsi oleh semua klinik.</div></div>`;
+  <div class="card"><h3>🗂 Sejarah peringatan</h3>${S.reminders.length ? `<div class="tw"><table><thead><tr><th>Masa</th><th>Klinik</th><th>Peringatan</th><th>Status</th><th>Telefon</th><th>Oleh</th></tr></thead><tbody>${S.reminders.slice(0, 100).map(r => `<tr><td>${toD(r.masa) ? toD(r.masa).toLocaleString("ms-MY") : "—"}</td><td>${esc(r.nama)}</td><td>${r.hari > 0 ? r.hari + " hari sebelum" : r.hari === 0 ? "hari tamat" : -r.hari + " hari selepas"}</td><td>${ST[r.status] || esc(r.status)}</td><td class="muted">${esc(r.telefon || "—")}</td><td class="muted small">${esc(r.oleh || "")}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">Belum ada rekod.</div>`}</div>`;
+  const find = id => { const c = S.clinics.find(x => x.id === id); return { c, d: reminderDue(c.id, c) }; };
+  $$("[data-send]").forEach(b => b.onclick = async () => { const { c, d } = find(b.dataset.send); const bl = S.billing[c.id] || {};
+    window.open(`https://wa.me/${phoneWa(bl.telefonAdmin)}?text=${encodeURIComponent(reminderMessage(c, bl, d.days))}`, "_blank");
+    if (await confirmBox(`Sudah tekan <b>hantar</b> di WhatsApp untuk <b>${esc(c.nama)}</b>?`, "Ya, sudah dihantar")) { try { await markReminder(c, d, "dihantar"); toast("Direkod", "ok"); pPeringatan(); } catch (e) { toast(e.message, "err"); } } });
+  $$("[data-skip]").forEach(b => b.onclick = async () => { const { c, d } = find(b.dataset.skip); if (!(await confirmBox(`Langkau peringatan untuk <b>${esc(c.nama)}</b> hari ini?`, "Langkau"))) return; try { await markReminder(c, d, "dilangkau"); pPeringatan(); } catch (e) { toast(e.message, "err"); } });
+  $("#msSave").onclick = async () => { const v = [...new Set($("#msIn").value.split(/[,\s]+/).filter(Boolean).map(Number))]; if (!v.length || v.some(n => !Number.isInteger(n) || n < -60 || n > 90)) return toast("Masukkan nombor bulat antara -60 hingga 90.", "err");
+    v.sort((a, b) => b - a); try { await fb.setDoc(fb.doc(db, "ownerConfig", "main"), { hariPeringatan: v }, { merge: true }); S.config.hariPeringatan = v; await log("Tetapan peringatan", v.join(", ")); updateBadge(); toast("Disimpan", "ok"); pPeringatan(); } catch (e) { toast(e.message, "err"); } };
+}
+
+/* ============ Penggunaan (Spark) ============ */
+const USAGE_COLS = ["users", "userPrivate", "loginDirectory", "schedules", "scheduleBackups", "leaves", "leaveSlots", "swaps", "announcements", "holidays", "dutyTypes", "settings", "waOutbox", "auditLog"];
+async function loadUsageHistory() { const s = await fb.getDocs(fb.query(fb.collection(db, "ownerStats"), fb.orderBy("masa", "desc"), fb.limit(12))); return s.docs.filter(d => d.id.startsWith("usage-")).map(d => ({ id: d.id, ...d.data() })); }
+async function pServis() {
+  const L = (t, u, d) => `<a href="${u}" target="_blank" rel="noopener"><span><b>${t}</b><div class="muted small">${d}</div></span><span>↗</span></a>`;
+  $("#main").innerHTML = head("Penggunaan", "Saiz data setiap klinik dalam Firestore (pelan Spark)", `<button class="btn pri" id="calc">↻ Kira sekarang</button>`) + `
+  <div class="note small">Kiraan menggunakan <i>count()</i> Firestore — kos sangat kecil (≈1 bacaan bagi setiap 1,000 dokumen). Setiap kiraan disimpan supaya pertumbuhan boleh dibandingkan. Bilangan bacaan/tulisan harian sebenar boleh dilihat di <b>Firebase Console → Usage</b> (pautan di bawah).</div>
+  <div id="ustat"><div class="empty">Memuatkan rekod…</div></div>
+  <div class="row2">
+   <div class="card"><h3>📏 Had pelan Spark (percuma)</h3><table><tbody>
+    <tr><td>Bacaan dokumen</td><td class="num"><b>50,000</b> / hari</td></tr><tr><td>Tulisan dokumen</td><td class="num"><b>20,000</b> / hari</td></tr><tr><td>Padam dokumen</td><td class="num"><b>20,000</b> / hari</td></tr><tr><td>Storan Firestore</td><td class="num"><b>1 GiB</b></td></tr><tr><td>Pengguna Authentication</td><td class="num">tiada had praktikal (e-mel/kata laluan)</td></tr></tbody></table>
+    <div class="muted small" style="margin-top:8px">Had dikongsi oleh semua klinik. Anggaran kasar: seorang pengguna aktif ≈ 100–300 bacaan sehari.</div></div>
+   <div class="card links"><h3>🔥 Firebase Console</h3>
+    ${L("Penggunaan & kuota", `https://console.firebase.google.com/project/${PID}/usage`, "Bacaan, tulisan, storan harian berbanding had")}
+    ${L("Firestore — Usage", `https://console.firebase.google.com/project/${PID}/firestore/databases/-default-/usage`, "Graf bacaan/tulisan")}
+    ${L("Authentication — Users", `https://console.firebase.google.com/project/${PID}/authentication/users`, "Semua akaun pengguna")}
+    ${L("Firestore — Rules", `https://console.firebase.google.com/project/${PID}/firestore/databases/-default-/rules`, "Tampal saas/firestore.rules")}
+    <div class="note warn small" style="margin-top:10px">Pemantauan Cloudinary &amp; Fonnte serta WhatsApp automatik <b>ditangguhkan</b> — memerlukan pelan Blaze (Cloud Functions).</div></div>
+  </div>`;
+  let hist = []; try { hist = await loadUsageHistory(); } catch (e) { $("#ustat").innerHTML = `<div class="note err">${esc(e.message)}</div>`; }
+  const draw = () => {
+    if (!hist.length) { $("#ustat").innerHTML = `<div class="card"><div class="empty">Belum ada kiraan. Tekan <b>↻ Kira sekarang</b>.</div></div>`; return; }
+    const cur = hist[0], prev = hist[1]; const ids = Object.keys(cur.klinik || {}).sort((a, b) => (cur.klinik[b].total || 0) - (cur.klinik[a].total || 0));
+    const dl = (a, b) => { if (b === undefined) return ""; const d = a - b; return d ? `<div class="delta ${d > 0 ? "up" : ""}">${d > 0 ? "+" : ""}${d.toLocaleString("ms-MY")}</div>` : `<div class="delta">±0</div>`; };
+    const n = v => Number(v || 0).toLocaleString("ms-MY");
+    const kb = cur.jumlah * 1.2; // anggaran kasar ~1.2 KB / dokumen
+    $("#ustat").innerHTML = `<div class="grid">
+      <div class="stat"><span>Jumlah dokumen</span><b>${n(cur.jumlah)}</b>${dl(cur.jumlah, prev?.jumlah)}</div>
+      <div class="stat"><span>Anggaran storan</span><b>${kb > 1024 ? (kb / 1024).toFixed(1) + " MB" : Math.round(kb) + " KB"}</b><div class="muted small">daripada 1 GiB (${(kb / 10485.76).toFixed(2)}%)</div></div>
+      <div class="stat"><span>Pengguna (semua klinik)</span><b>${n(ids.reduce((a, i) => a + (cur.klinik[i].users || 0), 0))}</b></div>
+      <div class="stat"><span>Dikira pada</span><b style="font-size:16px">${toD(cur.masa) ? toD(cur.masa).toLocaleString("ms-MY") : "—"}</b><div class="muted small">${prev ? "banding: " + (toD(prev.masa)?.toLocaleDateString("ms-MY") || "") : "kiraan pertama"}</div></div></div>
+     <div class="card"><h3>🏥 Dokumen setiap klinik</h3><div class="tw"><table><thead><tr><th>Klinik</th><th class="num">Pengguna</th><th class="num">Jadual</th><th class="num">Cuti</th><th class="num">Tukar sesi</th><th class="num">Log aktiviti</th><th class="num">WA outbox</th><th class="num">Sandaran jadual</th><th class="num">Jumlah</th></tr></thead><tbody>${ids.map(i => { const k = cur.klinik[i], p = prev?.klinik?.[i]; return `<tr><td><b>${esc(k.nama || i)}</b><div class="muted small">${esc(i)}</div></td>${["users", "schedules", "leaves", "swaps", "auditLog", "waOutbox", "scheduleBackups"].map(f => `<td class="num">${n(k[f])}${dl(k[f] || 0, p ? (p[f] || 0) : undefined)}</td>`).join("")}<td class="num"><b>${n(k.total)}</b>${dl(k.total, p?.total)}</td></tr>`; }).join("")}</tbody></table></div>
+     <div class="muted small" style="margin-top:8px">Pemilik: ${n(cur.pemilik?.payments)} bayaran · ${n(cur.pemilik?.reminders)} peringatan · ${n(cur.pemilik?.ownerLog)} log</div></div>`;
+  };
+  draw();
+  $("#calc").onclick = async () => { const btn = $("#calc"); btn.disabled = true; btn.textContent = "Mengira…";
+    try { const cnt = async ref => (await fb.getCountFromServer(ref)).data().count; const klinik = {}; let jumlah = 0;
+      for (const c of S.clinics) { const k = { nama: c.nama }; const vals = await Promise.all(USAGE_COLS.map(col => cnt(fb.collection(db, "clinics", c.id, col)))); USAGE_COLS.forEach((col, i) => k[col] = vals[i]); k.total = vals.reduce((a, v) => a + v, 0) + 1; klinik[c.id] = k; jumlah += k.total; }
+      const [pay, rem, olog] = await Promise.all([cnt(fb.collection(db, "payments")), cnt(fb.collection(db, "reminders")), cnt(fb.collection(db, "ownerLog"))]);
+      jumlah += pay + rem + olog + Object.keys(S.billing).length;
+      const rec = { masa: fb.Timestamp.fromDate(new Date()), jumlah, klinik, pemilik: { payments: pay, reminders: rem, ownerLog: olog } };
+      await fb.setDoc(fb.doc(db, "ownerStats", "usage-" + myKey(new Date())), rec);
+      hist = [{ id: "usage-" + myKey(new Date()), ...rec }, ...hist.filter(h => h.id !== "usage-" + myKey(new Date()))];
+      await log("Kira penggunaan", `${jumlah} dokumen`); draw(); toast("Kiraan selesai", "ok");
+    } catch (e) { toast(e.message, "err"); }
+    btn.disabled = false; btn.textContent = "↻ Kira sekarang"; };
 }
 
 /* ============ Migrasi ============ */
