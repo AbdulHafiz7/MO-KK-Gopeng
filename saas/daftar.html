@@ -30,6 +30,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid #9fd8dd;border-color:v
 .opt label{margin:0;display:flex;gap:10px;align-items:flex-start;border:1.5px solid var(--line);border-radius:12px;padding:12px;cursor:pointer;color:var(--ink);font-weight:400}
 .opt input{width:auto;margin-top:3px}
 .opt label:has(input:checked){border-color:var(--pri);background:#eef8f9}
+.pk{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:6px}.pk label{margin:0;display:block;border:1.5px solid var(--line);border-radius:14px;padding:14px;cursor:pointer;color:var(--ink);font-weight:400;position:relative}.pk input{position:absolute;opacity:0}.pk label:has(input:checked){border-color:var(--pri);background:#eef8f9;box-shadow:0 0 0 3px #cdeef1}.pk .nm{font-weight:800;font-size:16px}.pk .mo{color:var(--pri);font-weight:700;font-size:13px;margin:2px 0 8px}.pk .pr{font-size:13.5px;line-height:1.7}.pk .pr b{font-size:15px}.pk .sv{color:var(--ok);font-size:11.5px;font-weight:700}.pk .per{margin-top:10px;padding-top:8px;border-top:1px dashed var(--line);font-size:12.5px;color:var(--muted)}.pk .per b{color:var(--ink);font-size:14px}
 .chk{display:flex;gap:10px;align-items:flex-start;font-weight:400;color:var(--ink);font-size:13.5px}
 .chk input{width:auto;margin-top:3px}
 .hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
@@ -41,7 +42,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid #9fd8dd;border-color:v
 .ref{font-family:ui-monospace,Consolas,monospace;font-size:20px;font-weight:800;letter-spacing:.12em;background:#f1f8f9;border-radius:10px;padding:8px 14px;display:inline-block;margin:8px 0}
 ol{line-height:1.7;padding-left:20px;text-align:left}
 footer{text-align:center;color:var(--muted);font-size:12.5px;padding-bottom:30px}
-@media(max-width:640px){.row2,.opt{grid-template-columns:1fr}.card{padding:18px}}
+@media(max-width:640px){.pk{grid-template-columns:1fr}.row2,.opt{grid-template-columns:1fr}.card{padding:18px}}
 </style>
 </head>
 <body>
@@ -78,9 +79,14 @@ footer{text-align:center;color:var(--muted);font-size:12.5px;padding-bottom:30px
      <div><label>No. telefon (WhatsApp) *</label><input name="telefon" required maxlength="20" placeholder="012-3456789" autocomplete="tel"></div>
     </div>
    </fieldset>
+   <fieldset><legend>Pilih pakej</legend>
+    <div class="pk" id="pk"></div>
+    <div class="hint" id="pkHint">Pakej dicadangkan ikut anggaran bilangan MO. Anda boleh menukar pakej kemudian.</div>
+    <div class="hint">Kos / MO = harga sebulan ÷ had MO pakej. Harga tetap ikut pakej, tidak dikira ikut bilangan MO sebenar.</div>
+   </fieldset>
    <fieldset><legend>Jenis permohonan</legend>
     <div class="opt">
-     <label><input type="radio" name="jenis" value="percubaan" checked><span><b>Percubaan percuma</b><br><span class="hint">Cuba sistem dahulu sebelum melanggan.</span></span></label>
+     <label><input type="radio" name="jenis" value="percubaan" checked><span><b>Percubaan percuma</b><br><span class="hint" id="trialTxt">Cuba sistem dahulu sebelum melanggan.</span></span></label>
      <label><input type="radio" name="jenis" value="langganan"><span><b>Terus melanggan</b><br><span class="hint">Invois akan dikeluarkan selepas akaun disediakan.</span></span></label>
     </div>
     <label>Catatan / soalan (pilihan)</label><textarea name="catatan" rows="3" maxlength="1000"></textarea>
@@ -149,6 +155,30 @@ function checkKod() {
     } catch (e) { h.textContent = "Kod akan disemak semasa permohonan diluluskan."; }
   }, 450);
 }
+/* Pakej (publicConfig/plans; jika gagal dibaca, guna nilai lalai) */
+let PLANS = [
+  { id: "p1", nama: "Pakej 1", maxMO: 10, harga: { 1: 33, 3: 89, 6: 165 } },
+  { id: "p2", nama: "Pakej 2", maxMO: 20, harga: { 1: 49, 3: 129, 6: 245 } },
+  { id: "p3", nama: "Pakej 3", maxMO: 30, harga: { 1: 65, 3: 175, 6: 325 } }];
+let TRIAL = 5, pkTouched = false;
+const $$ = s => [...document.querySelectorAll(s)];
+const rm = n => "RM" + (Number(n) % 1 ? Number(n).toFixed(2) : Number(n));
+function drawPlans() {
+  const cur = f.pakej?.value || "p1";
+  $("#pk").innerHTML = PLANS.map((p, i) => { const h = p.harga || {}, lo = i ? PLANS[i - 1].maxMO + 1 : 1;
+    const save = m => h[1] && h[m] ? Math.round(100 - h[m] / (h[1] * m) * 100) : 0;
+    return `<label><input type="radio" name="pakej" value="${p.id}" ${p.id === cur ? "checked" : ""}><div class="nm">${p.nama}</div><div class="mo">${lo}–${p.maxMO} MO</div><div class="pr"><b>${rm(h[1])}</b> / bulan<br><b>${rm(h[3])}</b> / 3 bulan ${save(3) > 0 ? `<span class="sv">jimat ${save(3)}%</span>` : ""}<br><b>${rm(h[6])}</b> / 6 bulan ${save(6) > 0 ? `<span class="sv">jimat ${save(6)}%</span>` : ""}</div>${h[1] && p.maxMO ? `<div class="per">Serendah <b>RM${(h[1] / p.maxMO).toFixed(2)}</b> / MO sebulan<br><span style="font-size:11.5px">(RM${h[1]} ÷ ${p.maxMO} MO)</span></div>` : ""}</label>`; }).join("");
+  $$("#pk input").forEach(r => r.onchange = () => { pkTouched = true; checkPk(); });
+  $("#trialTxt").textContent = `Cuba sistem secara percuma selama ${TRIAL} hari.`;
+}
+function suggestPk() { const n = Number(f.bilMO.value); if (!n) return; const p = PLANS.find(x => n <= x.maxMO) || PLANS[PLANS.length - 1]; if (!pkTouched) { const r = $(`#pk input[value="${p.id}"]`); if (r) r.checked = true; } checkPk(); }
+function checkPk() { const n = Number(f.bilMO.value), p = PLANS.find(x => x.id === f.pakej.value), h = $("#pkHint"), top = PLANS[PLANS.length - 1];
+  if (n > top.maxMO) { h.className = "hint bad"; h.textContent = `Lebih daripada ${top.maxMO} MO? Nyatakan dalam catatan — kami akan hubungi anda.`; }
+  else if (p && n > p.maxMO) { h.className = "hint bad"; h.textContent = `${p.nama} hanya untuk hingga ${p.maxMO} MO. Pilih pakej lebih besar untuk ${n} MO.`; }
+  else { h.className = "hint"; h.textContent = "Pakej dicadangkan ikut anggaran bilangan MO. Anda boleh menukar pakej kemudian."; } }
+f.bilMO.oninput = suggestPk;
+drawPlans();
+getFb().then(async x => { try { const d = await x.getDoc(x.doc(x.db, "publicConfig", "plans")); if (d.exists()) { const v = d.data(); if (Array.isArray(v.pakej) && v.pakej.length) PLANS = v.pakej; if (v.hariPercubaan) TRIAL = Number(v.hariPercubaan); drawPlans(); suggestPk(); } } catch (e) { console.warn("plans", e); } }).catch(() => {});
 const phoneOk = t => { const d = String(t).replace(/\D/g, ""); return d.length >= 9 && d.length <= 13; };
 
 f.onsubmit = async e => {
@@ -160,6 +190,8 @@ f.onsubmit = async e => {
   const kod = f.kod.value.trim().toLowerCase();
   if (kod && !KOD_RE.test(kod)) return err("Kod pautan tidak sah.");
   if (!phoneOk(f.telefon.value)) return err("No. telefon tidak sah.");
+  const pk = PLANS.find(p => p.id === f.pakej.value); if (!pk) return err("Sila pilih pakej.");
+  if (Number(f.bilMO.value) > pk.maxMO && pk !== PLANS[PLANS.length - 1]) return err(`${pk.nama} hanya untuk hingga ${pk.maxMO} MO. Sila pilih pakej yang sesuai.`);
   const last = Number(localStorage.getItem("jmo-daftar-t") || 0);
   if (Date.now() - last < 60e3) return err("Permohonan baru sahaja dihantar. Sila tunggu sebentar sebelum menghantar lagi.");
   $("#sendBtn").disabled = true; $("#sendBtn").textContent = "Menghantar…";
@@ -167,7 +199,7 @@ f.onsubmit = async e => {
     const x = await getFb();
     const data = {
       namaKlinik: f.namaKlinik.value.trim(), singkatan: f.singkatan.value.trim(), negeri: f.negeri.value, kod,
-      bilMO: Math.round(Number(f.bilMO.value)), nama: f.nama.value.trim(), jawatan: f.jawatan.value.trim(),
+      bilMO: Math.round(Number(f.bilMO.value)), pakej: f.pakej.value, nama: f.nama.value.trim(), jawatan: f.jawatan.value.trim(),
       emel: f.emel.value.trim().toLowerCase(), telefon: f.telefon.value.trim(), jenis: f.jenis.value,
       catatan: f.catatan.value.trim(), status: "baru", createdAt: x.serverTimestamp()
     };

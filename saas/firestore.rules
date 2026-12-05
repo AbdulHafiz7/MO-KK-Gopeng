@@ -26,17 +26,17 @@ service cloud.firestore {
   match /reminders/{id} { allow read, create, update: if isOwner(); allow delete: if false; }
   match /ownerStats/{id} { allow read, create, update: if isOwner(); allow delete: if false; }
   // Fasa 3: maklumat bayaran awam (akaun bank, DuitNow, QR) — dibaca oleh admin klinik
-  match /publicConfig/{id} { allow read: if signedIn(); allow write: if isOwner(); }
+  match /publicConfig/{id} { allow read: if signedIn() || id == 'plans'; allow write: if isOwner(); } // 'plans' (Fasa 5) dibaca oleh daftar.html tanpa log masuk
   // Fasa 4: permohonan klinik baharu dari halaman awam daftar.html (tanpa log masuk).
   // Sesiapa boleh MENCIPTA satu permohonan yang sah; hanya pemilik boleh membaca/mengubah/memadam.
   function str(d, k, mn, mx) { return d[k] is string && d[k].size() >= mn && d[k].size() <= mx; }
   function validApp(d) {
-    return d.keys().hasOnly(['namaKlinik','singkatan','negeri','kod','bilMO','nama','jawatan','emel','telefon','jenis','catatan','status','createdAt'])
-      && d.keys().hasAll(['namaKlinik','singkatan','negeri','kod','bilMO','nama','jawatan','emel','telefon','jenis','catatan','status','createdAt'])
+    return d.keys().hasOnly(['namaKlinik','singkatan','negeri','kod','bilMO','pakej','nama','jawatan','emel','telefon','jenis','catatan','status','createdAt'])
+      && d.keys().hasAll(['namaKlinik','singkatan','negeri','kod','bilMO','pakej','nama','jawatan','emel','telefon','jenis','catatan','status','createdAt'])
       && str(d,'namaKlinik',3,100) && str(d,'singkatan',2,30) && str(d,'negeri',3,30) && str(d,'kod',0,40)
       && str(d,'nama',2,80) && str(d,'jawatan',0,60) && str(d,'telefon',9,20) && str(d,'catatan',0,1000)
       && str(d,'emel',5,100) && d.emel.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
-      && d.bilMO is int && d.bilMO >= 1 && d.bilMO <= 500
+      && d.pakej in ['p1','p2','p3'] && d.bilMO is int && d.bilMO >= 1 && d.bilMO <= 500
       && d.jenis in ['percubaan','langganan'] && d.status == 'baru' && d.createdAt == request.time;
   }
   match /applications/{id} {

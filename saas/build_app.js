@@ -70,6 +70,11 @@ rep('state.route==="audit")loadAudit();', 'state.route==="audit")loadAudit();if(
   const lg = fs.readFileSync(path.join(__dirname, "app_langganan.js"), "utf8");
   rep('/* ===== Log masuk PIN: nama + PIN 6 digit; PIN = kata laluan Firebase Auth ===== */', own.slice(a, b + 11) + "\n" + lg + "\n/* ===== Log masuk PIN: nama + PIN 6 digit; PIN = kata laluan Firebase Auth ===== */"); }
 
+/* ---- 4d. Fasa 5: had MO ikut pakej ---- */
+rep('async function createMOAccount(form,data){if(!db||!auth)throw new Error("Firebase belum tersedia");', 'async function createMOAccount(form,data){if(!db||!auth)throw new Error("Firebase belum tersedia");if(data.aktif!==false)moLimitCheck(1);');
+rep('const uid=cred.user.uid;try{const batch=fb.writeBatch(db);batch.set(fb.doc(db,"users",uid),{...data,emel:form.emel.value.trim(),role:"mo"', 'const uid=cred.user.uid;if(data.aktif!==false)__moNew.add(uid);try{const batch=fb.writeBatch(db);batch.set(fb.doc(db,"users",uid),{...data,emel:form.emel.value.trim(),role:"mo"');
+rep('$("#runImport").onclick=async()=>{const todo=rows.filter(r=>!r.errors.length).slice(0,IMPORT_MAX);if(!todo.length)return;', '$("#runImport").onclick=async()=>{const todo=rows.filter(r=>!r.errors.length).slice(0,IMPORT_MAX);if(!todo.length)return;{const room=moRoom();if(todo.length>room){toast(room?`Had pakej: hanya ${room} lagi MO boleh ditambah (${moActive()}/${moMax()}). Kurangkan baris atau naik taraf pakej.`:`Had pakej dicapai (${moActive()}/${moMax()} MO). Naik taraf pakej untuk menambah MO.`,"error");return}}');
+
 /* ---- 5. Paparan jenama, sepanduk langganan, sembunyi Panduan Firebase ---- */
 s = s.replace('</style>', () => `[data-route="bantuan"]{display:none!important}
 #subBanner{position:sticky;top:0;z-index:60;padding:9px 16px;font-size:13.5px;font-weight:600;text-align:center}
