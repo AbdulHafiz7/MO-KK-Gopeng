@@ -44,6 +44,8 @@ service cloud.firestore {
   match /applications/{id} {
     allow create: if validApp(request.resource.data);
     allow read, update, delete: if isOwner();
+    // Fasa 10: Worker notis WhatsApp membaca permohonan yang BARU dihantar (15 minit pertama sahaja, ikut ID rawak 20 aksara)
+    allow get: if resource.data.status == 'baru' && request.time < resource.data.createdAt + duration.value(15, 'm');
   }
 
   // ---------------- Bahagian 2: Klinik ----------------

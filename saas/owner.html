@@ -367,6 +367,8 @@ function clinicForm(id, pre = null) {
          ${pin ? `<div class="note err"><b>PIN awal admin — dipaparkan sekali sahaja.</b><br>Admin: ${esc(f.aEmel.value.trim())}<div class="pin" style="margin-top:6px">${pin}</div>Berikan kepada admin secara peribadi. Admin akan diminta menukar PIN semasa log masuk pertama.</div>` : `<div class="note warn">Tiada admin dicipta. Gunakan <b>Migrasi Data</b> untuk memindahkan data klinik sedia ada.</div>`}`,
          `${waTel ? "" : `<span class="muted small" style="margin-right:auto">Tiada no. telefon admin — pilih kenalan dalam WhatsApp.</span>`}<a class="btn pri" id="waSend" target="_blank" rel="noopener" href="https://wa.me/${waTel}?text=${encodeURIComponent(waMsg)}">💬 Hantar kepada admin melalui WhatsApp</a><button class="btn" data-x3>Selesai</button>`);
         $("#waSend").onclick = () => { waSent = true; log("Maklumat akaun dihantar (WhatsApp)", cid); };
+        if (waTel && waAutoOn()) { $("#waSend").insertAdjacentHTML("beforebegin", `<span class="muted small" id="waAutoSt" style="margin-right:auto">⏳ Menghantar WhatsApp automatik…</span>`);
+          waAuto(bill.telefonAdmin, waMsg, "Maklumat akaun dihantar").then(ok => { const e = $("#waAutoSt"); if (!e) return; if (ok) { waSent = true; e.innerHTML = "✅ Dihantar automatik ke " + esc(bill.telefonAdmin); $("#waSend").textContent = "💬 Hantar semula (manual)"; $("#waSend").classList.remove("pri"); } else e.textContent = "❌ Automatik gagal — tekan butang WhatsApp."; }); }
         $("[data-x3]").onclick = async () => { if (pin && !waSent && !(await confirmBox("Maklumat belum dihantar melalui WhatsApp. Tutup? PIN tidak boleh dipaparkan semula.", "Ya, tutup"))) { return; } closeModal(); };
       }
       await loadAll(); render();
@@ -427,9 +429,9 @@ function approveApp(id) {
 }
 function rejectApp(id) {
   const a = S.apps.find(x => x.id === id); if (!a) return;
-  modal("Tolak permohonan", `<p>Tolak permohonan <b>${esc(a.namaKlinik)}</b>?</p><label>Sebab (untuk rekod dalaman)</label><textarea id="rsn" rows="3" maxlength="300"></textarea>`, `<button class="btn" data-x2>Batal</button><button class="btn danger" id="doRej">Tolak</button>`);
+  modal("Tolak permohonan", `<p>Tolak permohonan <b>${esc(a.namaKlinik)}</b>?</p><label>Sebab</label><textarea id="rsn" rows="3" maxlength="300"></textarea>${waAutoOn() && phoneWa(a.telefon) ? `<label style="display:flex;gap:8px;align-items:center;font-weight:600;color:var(--ink)"><input type="checkbox" id="rsnWa" checked style="width:auto"> Maklumkan pemohon melalui WhatsApp automatik (sebab disertakan${a.bukti ? ", bayaran akan dipulangkan" : ""})</label>` : ""}`, `<button class="btn" data-x2>Batal</button><button class="btn danger" id="doRej">Tolak</button>`);
   $("[data-x2]").onclick = closeModal;
-  $("#doRej").onclick = async () => { try { const sebab = $("#rsn").value.trim(); await fb.updateDoc(fb.doc(db, "applications", id), { status: "ditolak", sebab, diprosesPada: fb.serverTimestamp(), diprosesOleh: S.user.email }); Object.assign(a, { status: "ditolak", sebab }); await log("Tolak permohonan", refOf(a) + " " + a.namaKlinik); closeModal(); updateAppBadge(); pPermohonan(); toast("Permohonan ditolak", "ok"); } catch (e) { toast(e.message, "err"); } };
+  $("#doRej").onclick = async () => { try { const sebab = $("#rsn").value.trim(); await fb.updateDoc(fb.doc(db, "applications", id), { status: "ditolak", sebab, diprosesPada: fb.serverTimestamp(), diprosesOleh: S.user.email }); Object.assign(a, { status: "ditolak", sebab }); await log("Tolak permohonan", refOf(a) + " " + a.namaKlinik); if ($("#rsnWa")?.checked) await waAuto(a.telefon, [`Salam ${a.nama},`, "", `Harap maaf, permohonan *MOnitor* untuk *${a.namaKlinik}* (no. pesanan *${refOf(a)}*) tidak dapat diluluskan.`, sebab ? `Sebab: ${sebab}` : null, a.bukti ? `\nBayaran ${RM(a.jumlah)} akan dipulangkan sepenuhnya ke akaun anda. Kami akan menghubungi anda untuk butiran akaun.` : null, "", "Terima kasih atas minat anda."].filter(x => x !== null).join("\n"), "Notis tolak permohonan"); closeModal(); updateAppBadge(); pPermohonan(); toast("Permohonan ditolak", "ok"); } catch (e) { toast(e.message, "err"); } };
 }
 
 async function toggleSuspend(id) {
@@ -624,10 +626,19 @@ const planOf = id => plans().find(p => p.id === id) || null;
 function planPrice(pid, bln, fallback = 0) { const p = planOf(pid); if (!p) return Number(fallback || 0) * bln; const h = p.harga || {}; if (h[bln] != null) return Number(h[bln]); /* tempoh lain: gabung 6/3/1 bulan */ let r = bln, t = 0; for (const m of [6, 3, 1]) { while (r >= m && h[m] != null) { t += Number(h[m]); r -= m; } } return t; }
 const planLabel = p => p ? `${p.nama} (hingga ${p.maxMO} MO)` : "—";
 async function loadPlans() { try { const d = await fb.getDoc(fb.doc(db, "publicConfig", "plans")); S.plans = d.exists() ? d.data() : {}; } catch (e) { console.warn("plans", e); S.plans = {}; } }
-const BIZ_PUBLIC = ["syarikat", "telefon", "emel", "bank", "noAkaun", "namaAkaun", "duitnowId", "qr", "arahan", "cloudName", "uploadPreset"];
+const BIZ_PUBLIC = ["syarikat", "telefon", "emel", "bank", "noAkaun", "namaAkaun", "duitnowId", "qr", "arahan", "cloudName", "uploadPreset", "notifyUrl"];
 const penjual = () => { const b = S.biz || {}; return { syarikat: b.syarikat || "", ssm: b.ssm || "", alamat: b.alamat || "", telefon: b.telefon || "", emel: b.emel || "", bank: b.bank || "", noAkaun: b.noAkaun || "", namaAkaun: b.namaAkaun || "", duitnowId: b.duitnowId || "", qr: b.qr || "", logo: b.logo || "", notaKaki: b.notaKaki || "" }; };
 const pembeli = c => ({ nama: c.nama, negeri: c.negeri || "", pegawai: S.billing[c.id]?.namaAdmin || "" });
 /* Fasa 5: invois automatik ikut pakej & tempoh (digunakan semasa meluluskan permohonan) */
+/* Fasa 10: WhatsApp automatik melalui Cloudflare Worker (token Fonnte disimpan di Worker sahaja) */
+async function workerCall(path, data, url = S.biz?.notifyUrl) {
+  if (!url) throw new Error("URL Worker belum diisi (Perniagaan).");
+  const idToken = await S.user.getIdToken();
+  const r = await fetch(url.replace(/\/+$/, "") + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken, ...data }) });
+  const j = await r.json().catch(() => ({})); if (!r.ok || !j.ok) throw new Error(j.error || "Worker: " + r.status); return j;
+}
+const waAutoOn = () => !!S.biz?.notifyUrl;
+async function waAuto(target, message, what) { if (!waAutoOn() || !phoneWa(target)) return false; try { await workerCall("/send", { target, message }); await log(what + " (WhatsApp automatik)", phoneWa(target).replace(/\d(?=\d{4})/g, "•")); return true; } catch (e) { toast("WhatsApp automatik gagal: " + e.message + " — guna butang manual.", "err"); return false; } }
 /* Fasa 9: pemohon telah membayar semasa mendaftar — rekod bayaran, invois dibayar, resit, langganan bermula hari ini */
 async function recordPrepaid(c, inv, pp, bln) {
   const nt = addMonths(new Date(), bln); nt.setHours(23, 59, 59);
@@ -815,6 +826,11 @@ function pPerniagaan() {
     <div class="row2">${I("duitnowId", "DuitNow ID (pilihan)", "no. telefon / MyKad / SSM")}<div><label>QR DuitNow (pilihan)</label><input type="file" name="qrf" accept="image/*">${b.qr ? `<img src="${esc(b.qr)}" style="height:70px;margin-top:6px;border:1px solid var(--line);border-radius:6px"> <label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" name="qrDel" style="width:auto">buang</label>` : ""}</div></div>
     <label>Arahan tambahan kepada klinik (pilihan)</label><textarea name="arahan" rows="2" placeholder="cth: Hantar notis bayaran dalam sistem selepas membuat pindahan.">${esc(b.arahan || "")}</textarea><div class="muted small">No. <b>Telefon</b> di atas digunakan untuk butang WhatsApp pemohon selepas mendaftar.</div></fieldset>
    <fieldset><legend>Muat naik resit (Cloudinary) — untuk halaman pendaftaran</legend><div class="row2">${I("cloudName", "Cloud name", "cth: dxyz123ab")}${I("uploadPreset", "Upload preset (Unsigned)", "cth: resit_jadualmo")}</div><div class="muted small">Cloudinary → Settings → Upload → Upload presets → <b>Add upload preset</b> → Signing mode: <b>Unsigned</b>. Jangan masukkan API Secret di sini. ${b.cloudName && b.uploadPreset ? `<span style="color:var(--ok);font-weight:700">✓ Disediakan</span>` : `<span style="color:var(--err);font-weight:700">Belum disediakan — pemohon berbayar tidak dapat memuat naik resit.</span>`}</div></fieldset>
+   <fieldset><legend>WhatsApp automatik (Fonnte melalui Cloudflare Worker)</legend>
+    <div class="row2">${I("notifyUrl", "URL Worker", "https://monitor-notify.<akaun>.workers.dev")}<div><label>Token Fonnte</label><input name="fonnteToken" type="password" autocomplete="new-password" placeholder="tampal token baharu untuk simpan / tukar"></div></div>
+    <div class="muted small">Token dihantar terus ke Worker dan disimpan di sana sahaja — tidak disimpan dalam pangkalan data atau halaman awam. Salinan notis tempahan baharu dihantar ke <b>Telefon</b> di atas.</div>
+    <div class="note small" id="fnSt" style="margin-top:8px">Status: ${b.notifyUrl ? "menyemak…" : "URL Worker belum diisi."}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn" id="fnSave">💾 Simpan sambungan WhatsApp</button><button type="button" class="btn" id="fnTest">📨 Hantar mesej ujian ke telefon saya</button></div></fieldset>
    <fieldset><legend>Invois &amp; resit</legend><div class="row3">${I("prefixInvois", "Awalan no. invois", "INV")}${I("prefixResit", "Awalan no. resit", "RES")}<div><label>Logo (pilihan)</label><input type="file" name="logof" accept="image/*">${b.logo ? `<img src="${esc(b.logo)}" style="height:40px;margin-top:6px"> <label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" name="logoDel" style="width:auto">buang</label>` : ""}</div></div>
     <label>Nota kaki (pilihan)</label><textarea name="notaKaki" rows="2" placeholder="cth: Terima kasih atas sokongan anda.">${esc(b.notaKaki || "")}</textarea></fieldset>
    <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" id="prev">👁 Pratonton invois</button><button class="btn pri" id="saveB">Simpan</button></div></form>`;
@@ -832,7 +848,7 @@ function pPerniagaan() {
       await log("Kemas kini pakej & harga", pakej.map(p => `${p.nama}: ${p.maxMO} MO, RM${p.harga[1]}/${p.harga[3]}/${p.harga[6]}`).join(" · ") + ` · percubaan ${d.hariPercubaan} hari`);
       toast("Pakej disimpan" + (fix.length ? ` — had MO ${fix.length} klinik dikemas kini` : ""), "ok"); pPerniagaan();
     } catch (err) { toast(err.message, "err"); $("#saveP").disabled = false; } };
-  const collect = async () => { const f = $("#bf"); const d = {}; ["syarikat", "ssm", "alamat", "telefon", "emel", "bank", "noAkaun", "namaAkaun", "duitnowId", "arahan", "prefixInvois", "prefixResit", "notaKaki", "cloudName", "uploadPreset"].forEach(k => d[k] = f[k].value.trim());
+  const collect = async () => { const f = $("#bf"); const d = {}; ["syarikat", "ssm", "alamat", "telefon", "emel", "bank", "noAkaun", "namaAkaun", "duitnowId", "arahan", "prefixInvois", "prefixResit", "notaKaki", "cloudName", "uploadPreset", "notifyUrl"].forEach(k => d[k] = f[k].value.trim()); d.notifyUrl = d.notifyUrl.replace(/\/+$/, "");
     d.qr = f.qrDel?.checked ? "" : (f.qrf.files[0] ? await readImage(f.qrf.files[0], 360) : (b.qr || ""));
     d.logo = f.logoDel?.checked ? "" : (f.logof.files[0] ? await readImage(f.logof.files[0], 300) : (b.logo || ""));
     d.prefixInvois = (d.prefixInvois || "INV").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8) || "INV"; d.prefixResit = (d.prefixResit || "RES").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8) || "RES"; return d; };
@@ -841,6 +857,18 @@ function pPerniagaan() {
     try { const d = await collect(); const pub = Object.fromEntries(BIZ_PUBLIC.map(k => [k, d[k] || ""]));
       await fb.setDoc(fb.doc(db, "ownerConfig", "business"), d); await fb.setDoc(fb.doc(db, "publicConfig", "payment"), pub); S.biz = d; await log("Kemas kini maklumat perniagaan"); toast("Disimpan", "ok"); pPerniagaan();
     } catch (err) { toast(err.message, "err"); $("#saveB").disabled = false; } };
+  const st = (t, cls = "") => { const e = $("#fnSt"); if (e) { e.className = "note small " + cls; e.innerHTML = t; } };
+  const showCfg = r => st(r.adaToken ? `✅ Bersambung · token ${esc(r.token)} · salinan ke ${esc(r.ownerPhone || "—")}` : "⚠️ Worker bersambung, tetapi token Fonnte belum disimpan.", r.adaToken ? "" : "warn");
+  if (b.notifyUrl) workerCall("/config", {}, b.notifyUrl).then(showCfg).catch(e => st("❌ " + esc(e.message), "err"));
+  $("#fnSave").onclick = async () => { const f = $("#bf"), url = f.notifyUrl.value.trim().replace(/\/+$/, ""); if (!/^https:\/\//.test(url)) return toast("Isi URL Worker (https://…)", "err");
+    $("#fnSave").disabled = true;
+    try { const r = await workerCall("/config", { token: f.fonnteToken.value.trim() || undefined, ownerPhone: f.telefon.value.trim() }, url); f.fonnteToken.value = "";
+      if (url !== (S.biz?.notifyUrl || "")) { const d = { ...(S.biz || {}), notifyUrl: url }; await fb.setDoc(fb.doc(db, "ownerConfig", "business"), d); await fb.setDoc(fb.doc(db, "publicConfig", "payment"), Object.fromEntries(BIZ_PUBLIC.map(k => [k, d[k] || ""]))); S.biz = d; }
+      showCfg(r); await log("Kemas kini sambungan WhatsApp (Fonnte)"); toast("Sambungan WhatsApp disimpan", "ok"); }
+    catch (e) { st("❌ " + esc(e.message), "err"); toast(e.message, "err"); }
+    $("#fnSave").disabled = false; };
+  $("#fnTest").onclick = async () => { const tel = $("#bf").telefon.value.trim(); if (!tel) return toast("Isi Telefon dahulu", "err");
+    try { await workerCall("/send", { target: tel, message: "✅ Ujian MOnitor: sambungan WhatsApp automatik berfungsi." }); toast("Mesej ujian dihantar ke " + tel, "ok"); } catch (e) { toast(e.message, "err"); } };
 }
 
 /* ============ Migrasi ============ */

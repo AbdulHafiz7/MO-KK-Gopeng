@@ -47,6 +47,7 @@ ol{line-height:1.7;padding-left:20px;text-align:left}
 .pay{border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:12px 0;background:#fbfdfd}.pay h4{margin:0 0 8px;font-size:14px}.kv{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;border-bottom:1px dashed var(--line);font-size:14px}.kv:last-child{border-bottom:0}.kv b{font-size:15px}.cp{border:1px solid var(--line);background:#fff;border-radius:8px;padding:4px 10px;font-size:12.5px;cursor:pointer;color:var(--pri);font-weight:700}.qr{display:block;max-width:220px;width:100%;margin:10px auto 4px;border:1px solid var(--line);border-radius:10px}.amt{font-size:26px;font-weight:800;color:var(--pri)}.drop{border:2px dashed #9fd8dd;border-radius:12px;padding:16px;text-align:center;background:#f6fbfc}.drop input{border:0;background:none;padding:6px 0}.prev{max-height:160px;margin-top:8px;border-radius:8px;border:1px solid var(--line)}.btn2{display:block;text-align:center;text-decoration:none;border:1.5px solid var(--pri);color:var(--pri);background:#fff;padding:11px 18px;border-radius:11px;font-weight:700;margin-top:10px;cursor:pointer;width:100%;font-size:15px}.wa{background:#25d366;border:0;color:#fff;text-decoration:none;display:block}.wa:hover{background:#1ebe5a}
 .brand{display:inline-flex;align-items:center;gap:12px}.brand h1{margin:0;letter-spacing:.01em}.logo{width:40px;height:40px;padding:7px;border-radius:12px;background:rgba(255,255,255,.14);color:#fff}.tag{color:#9fd8dd;font-size:13px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;margin:6px 0 10px}.ic{width:18px;height:18px;vertical-align:-3px}.fi{display:block;width:26px;height:26px;color:var(--pri);margin-bottom:6px}.okic{width:64px;height:64px;color:var(--ok)}.wa .ic{margin-right:4px}.pay h4 .ic{color:var(--pri);margin-right:4px}
 .formtitle{display:inline-block;margin-top:18px;padding:8px 22px;border:1.5px solid rgba(255,255,255,.55);border-radius:999px;font-size:17px;font-weight:800;letter-spacing:.16em;color:#fff;background:rgba(255,255,255,.08)}
+.note-ok{margin:14px auto 0;max-width:520px;padding:12px 14px;border-radius:12px;background:#ecfdf3;border:1px solid #b7ebc9;color:#14532d;font-size:14px;line-height:1.5;text-align:left}.note-ok .ic{color:var(--ok);margin-right:6px}
 footer{text-align:center;color:var(--muted);font-size:12.5px;padding-bottom:30px}
 @media(max-width:640px){.pk{grid-template-columns:1fr}.tp{grid-template-columns:1fr 1fr}.row2,.opt{grid-template-columns:1fr}.card{padding:18px}}
 </style>
@@ -130,11 +131,12 @@ footer{text-align:center;color:var(--muted);font-size:12.5px;padding-bottom:30px
    <div class="ref" id="refNo">—</div>
    <div id="doneSum" style="text-align:left;max-width:460px;margin:10px auto"></div>
    <ol id="doneSteps">
-    <li>Kami akan menyemak permohonan dan menghubungi anda melalui WhatsApp atau emel, biasanya dalam 1–2 hari bekerja.</li>
+    <li>Kami akan menyemak permohonan dan menghubungi anda melalui WhatsApp atau emel, dalam masa 24 jam.</li>
     <li>Selepas diluluskan, anda akan menerima <b>pautan sistem klinik</b> dan <b>PIN awal</b> admin secara peribadi.</li>
     <li>Log masuk, tukar PIN, kemudian ikut bab <b>Setup Awal</b> dalam nota panduan pengguna.</li>
    </ol>
    <a class="btn wa" id="waOwner" target="_blank" rel="noopener"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.5L3 21l2-5.6A8.5 8.5 0 1 1 21 11.5z"/></svg> Maklumkan kami melalui WhatsApp</a>
+   <div class="note-ok hidden" id="waAuto"></div>
    <p class="hint">Simpan no. pesanan ini untuk sebarang pertanyaan.</p>
   </div>
  </div>
@@ -295,18 +297,30 @@ pf.onsubmit = async e => {
   } catch (e2) { console.error(e2); err(e2.message?.startsWith("Muat naik") ? e2.message : "Permohonan gagal dihantar. Sila semak sambungan internet dan cuba lagi." + (e2.code ? ` (${e2.code})` : "")); }
   btn.disabled = false; btn.textContent = "Hantar permohonan & resit";
 };
+/* Notis WhatsApp automatik (Fonnte melalui Cloudflare Worker). Jika gagal / belum disediakan, butang WhatsApp manual kekal. */
+async function notifyAuto(appId) {
+  const url = (PAY.notifyUrl || "").replace(/\/+$/, ""); if (!url) return;
+  const wa = $("#waOwner"), box = $("#waAuto"); wa.classList.add("hidden");
+  try { const r = await fetch(url + "/notify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ appId }) });
+    const j = await r.json().catch(() => ({}));
+    if (!j.ok || (!j.pemohon && !j.sudah)) throw new Error(j.ralat || j.error || r.status);
+    box.innerHTML = `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m8 12 3 3 5-6"/></svg><b>Notis penerimaan telah dihantar ke WhatsApp ${esc(DATA.telefon)}.</b><br>Kami akan menyemak dan mengesahkan permohonan anda dalam masa <b>24 jam</b>. Anda tidak perlu menghantar mesej kepada kami.`;
+    box.classList.remove("hidden");
+  } catch (e) { console.warn("notify", e); wa.classList.remove("hidden"); }
+}
 async function submitApp(extra) {
   const x = await getFb(); const no = extra.noPesanan || orderNo();
   const data = { ...DATA, noPesanan: no, ...extra, createdAt: x.serverTimestamp() };
-  await x.addDoc(x.collection(x.db, "applications"), data);
+  const ref = await x.addDoc(x.collection(x.db, "applications"), data);
   localStorage.setItem("jmo-daftar-t", String(Date.now()));
   const { p, t, j } = choice();
   $("#refNo").textContent = no; $("#doneSum").innerHTML = `<div class="sum">${sumHTML().replace(/<div class="nt">[\s\S]*<\/div>$/, "").replace("Jumlah perlu dibayar", extra.bukti ? "Jumlah dibayar" : "Jumlah perlu dibayar")}</div>`;
-  if (t) $("#doneSteps").firstElementChild.innerHTML = "Kami akan menyemak resit bayaran anda dan menghubungi anda melalui WhatsApp atau emel, biasanya dalam 1 hari bekerja.";
+  if (t) $("#doneSteps").firstElementChild.innerHTML = "Kami akan menyemak resit bayaran anda dan menghubungi anda melalui WhatsApp atau emel, dalam masa 24 jam.";
   const msgWa = ["Salam, saya telah membuat permohonan langganan *MOnitor*.", "", `No. pesanan: *${no}*`, `Klinik: ${DATA.namaKlinik}`, `Pemohon: ${DATA.nama}`,
     `Pakej: ${p.nama} · ${t ? t + " bulan" : "Percubaan percuma " + TRIAL + " hari"}`, t ? `Jumlah dibayar: *${money(j)}*${extra.rujukan ? " (rujukan " + extra.rujukan + ")" : ""}` : null, t ? "Resit bayaran telah dimuat naik." : null, "", "Terima kasih."].filter(v => v !== null).join("\n");
   const tel = phoneWa(PAY.telefon); const wa = $("#waOwner");
   wa.href = `https://wa.me/${tel}?text=${encodeURIComponent(msgWa)}`;
+  notifyAuto(ref.id);
   $("#formCard").classList.add("hidden"); $("#payCard").classList.add("hidden"); $("#doneCard").classList.remove("hidden"); scrollTo(0, 0);
 }
 </script>
