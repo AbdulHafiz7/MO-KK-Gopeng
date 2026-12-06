@@ -9,6 +9,8 @@ fb.doc = (base, ...segs) => { if (base && base.col) return { path: base.col + "/
 fb.collection = (base, ...segs) => ({ col: join(segs) });
 fb.getDocs = async q => { const depth = q.col.split("/").length + 1; const d = Object.keys(store).filter(p => p.startsWith(q.col + "/") && p.split("/").length === depth).map(p => ({ id: p.split("/").pop(), exists: () => true, data: () => JSON.parse(JSON.stringify(store[p])), ref: { path: p } })); return { docs: d, size: d.length, empty: !d.length, forEach: f => d.forEach(f) }; };
 fb.getFirestore = () => ({ __db: true });
+fb.addDoc = async (ref, data) => { const id = "rq" + (++auto); store[ref.col + "/" + id] = JSON.parse(JSON.stringify(data)); return { id }; };
+fb.updateDoc = async (ref, data) => { store[ref.path] = { ...(store[ref.path] || {}), ...data }; };
 const created = [];
 Object.assign(fb, { initializeApp: () => ({}), getAuth: () => ({}), signOut: async () => {}, deleteApp: async () => {},
   createUserWithEmailAndPassword: async (a, e) => { created.push(e); return { user: { uid: "u_" + e.split("@")[0], delete: async () => {} } }; } });
@@ -23,7 +25,7 @@ async function load(search) {
   R(`import(SDK+"firebase-app.js"), import(SDK+"firebase-auth.js"), import(SDK+"firebase-firestore.js")`, `globalThis.__fbFresh(),{},{}`);
   R("function confirmDialog(", "const confirmDialog=(...a)=>globalThis.__confirm(...a);function _confirmDialog(");
   R("function toast(msg,type=\"\"){", "function toast(msg,type=\"\"){globalThis.__toasts.push({msg,type});return;");
-  src += `\n;globalThis.__T={state,loadCore,renderPage,bindPageEvents,parseImportRows,moActive,moRoom,moMax,moLimitCheck,lgPlanCard,createMOAccount};`;
+  src += `\n;globalThis.__T={state,loadCore,renderPage,bindPageEvents,parseImportRows,moActive,moRoom,moMax,moLimitCheck,lgPlanCard,createMOAccount,loadLangganan,renderLangganan,renewModal,upgradeModal};`;
   const out = DIR + "app_saas_test.mjs"; fs.writeFileSync(out, src);
   await import("file:///" + out + "?v=" + Date.now() + Math.random());
   return globalThis.__T;
@@ -74,4 +76,11 @@ ok(/Pakej semasa/.test(card) && /Pakej 1/.test(card) && /3 \/ 3/.test(card), "pa
 ok(/Had pakej dicapai/.test(card), "amaran had dicapai dipaparkan");
 ok(/RM\s?89/.test(card.replace(/&nbsp;| /g, " ")) && /Semasa/.test(card), "jadual harga & tanda Semasa");
 ok(/3.30/.test(card), "kos se-MO (RM3.30) dipaparkan");
+
+section("Fasa 6: pembaharuan oleh admin klinik");
+store["publicConfig/plans"] = { pakej: [{ id: "p1", nama: "Pakej 1", maxMO: 10, harga: { 1: 33, 3: 89, 6: 165 } }, { id: "p2", nama: "Pakej 2", maxMO: 20, harga: { 1: 49, 3: 129, 6: 245 } }, { id: "p3", nama: "Pakej 3", maxMO: 30, harga: { 1: 65, 3: 175, 6: 325 } }], hariPercubaan: 5 };
+document.getElementById("pageContent").innerHTML = T.renderLangganan(); await T.loadLangganan();
+ok(document.getElementById("lgRenew"), "butang Perbaharui / tukar pakej ada");
+ok(Array.isArray(S.lgPlans?.pakej) && S.lgPlans.pakej.length === 3, "senarai pakej dimuatkan");
+ok(typeof T.renewModal === "function" && typeof T.upgradeModal === "function", "fungsi pembaharuan & naik taraf tersedia (UI diuji dalam pelayar)");
 process.exit(summary() ? 1 : 0);

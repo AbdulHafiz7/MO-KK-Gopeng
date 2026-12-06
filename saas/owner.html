@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>Konsol Pemilik — Jadual MO</title>
+<title>Konsol Pemilik — MOnitor</title>
 <style>
 :root{--ink:#14303a;--muted:#5d7480;--bg:#f3f6f8;--card:#fff;--line:#dfe7eb;--pri:#0b7f8a;--pri-d:#09636b;--ok:#15803d;--warn:#b45309;--err:#b91c1c;--side:#102a33}
 *{box-sizing:border-box}
@@ -50,6 +50,7 @@ table{width:100%;border-collapse:collapse}
 th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle;white-space:nowrap}
 th{font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);background:#f8fbfc}
 td.num,th.num{text-align:right}
+.tw td:last-child{white-space:normal;min-width:170px}
 .badge{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:700}
 .b-aktif{background:#dcfce7;color:var(--ok)}.b-percubaan{background:#e0f2fe;color:#0369a1}.b-tangguh{background:#fef3c7;color:var(--warn)}.b-tamat{background:#fee2e2;color:var(--err)}.b-digantung{background:#e5e7eb;color:#374151}
 .muted{color:var(--muted)}.small{font-size:12.5px}
@@ -83,7 +84,7 @@ legend{font-weight:700;font-size:13px;padding:0 6px}
 <section id="login">
  <form class="lcard" id="loginForm">
   <h1>🔐 Konsol Pemilik</h1>
-  <p>Sistem Jadual MO — untuk pemilik sistem sahaja.</p>
+  <p>MOnitor — untuk pemilik sistem sahaja.</p>
   <label>Emel</label><input name="emel" type="email" required autocomplete="username">
   <label>Kata laluan</label><input name="pw" type="password" required autocomplete="current-password">
   <button class="btn pri" style="width:100%;margin-top:16px" id="loginBtn">Log masuk</button>
@@ -93,7 +94,7 @@ legend{font-weight:700;font-size:13px;padding:0 6px}
 
 <div id="app" class="hidden">
  <aside>
-  <h2>Konsol Pemilik</h2><small>Jadual MO · Multi-klinik</small>
+  <h2>Konsol Pemilik</h2><small>MOnitor · Multi-klinik</small>
   <nav id="nav">
    <button data-p="dash" class="on">📊 Dashboard</button>
    <button data-p="permohonan">📥 Permohonan <span class="nb hidden" id="appBadge">0</span></button>
@@ -152,7 +153,7 @@ function randomPin(){for(;;){const a=new Uint32Array(1);crypto.getRandomValues(a
 function phoneWa(t){let d=String(t||"").replace(/\D/g,"");if(d.startsWith("0"))d="6"+d;return d}
 
 /* status berkesan sesuatu klinik */
-function effStatus(c){ if(c.status==="digantung")return "digantung"; const t=toD(c.tamat); if(!t)return c.status||"percubaan"; const g=Number(c.tangguhHari??7); if(Date.now()>t.getTime()+g*864e5)return "tamat"; if(Date.now()>t.getTime())return "tangguh"; return c.status||"aktif"; }
+function effStatus(c){ if(c.status==="digantung")return "digantung"; const t=toD(c.tamat); if(!t)return c.status||"percubaan"; const g=Number(c.tangguhHari??3); if(Date.now()>t.getTime()+g*864e5)return "tamat"; if(Date.now()>t.getTime())return "tangguh"; return c.status||"aktif"; }
 const ST_LABEL={aktif:"Aktif",percubaan:"Percubaan",tangguh:"Tempoh tangguh",tamat:"Tamat (baca sahaja)",digantung:"Digantung"};
 const badge = s => `<span class="badge b-${s}">${ST_LABEL[s]||s}</span>`;
 
@@ -162,7 +163,7 @@ function closeModal() { $("#modal").classList.add("hidden"); $("#modal").innerHT
 function confirmBox(text, ok = "Ya") { return new Promise(r => { modal("Pengesahan", `<p>${text}</p>`, `<button class="btn" id="cN">Batal</button><button class="btn pri" id="cY">${ok}</button>`); $("#cN").onclick = () => { closeModal(); r(false); }; $("#cY").onclick = () => { closeModal(); r(true); }; }); }
 
 /* ============ state ============ */
-const S = { user: null, clinics: [], billing: {}, payments: [], counts: {}, logs: [], page: "dash", config: {}, reminders: [], biz: {}, notices: [], invoices: [], apps: [] };
+const S = { user: null, clinics: [], billing: {}, payments: [], counts: {}, logs: [], page: "dash", config: {}, reminders: [], biz: {}, notices: [], invoices: [], apps: [], requests: [] };
 
 /* ============ Peringatan langganan (Spark: separa automatik melalui wa.me) ============ */
 const DEFAULT_MILESTONES = [14, 7, 3, 1, 0, -3];
@@ -172,9 +173,9 @@ const milestones = () => (Array.isArray(S.config.hariPeringatan) && S.config.har
 function reminderDue(id, c, ms = milestones(), now = new Date()) { if (!c || c.status === "digantung") return null; const t = toD(c.tamat); if (!t) return null; const days = calDays(t, now); return ms.includes(days) ? { days, key: `${id}_${myKey(t)}_${days}` } : null; }
 function nextMilestone(c, ms = milestones(), now = new Date()) { const t = toD(c.tamat); if (!t || c.status === "digantung") return null; const days = calDays(t, now); const up = ms.filter(m => m < days).sort((a, b) => b - a)[0]; if (up === undefined) return null; return { inDays: days - up, milestone: up, date: new Date(t.getTime() - up * 864e5) }; }
 function reminderMessage(c, b, days) {
-  const tamat = fmt(toD(c.tamat)), g = Number(c.tangguhHari ?? 7);
+  const tamat = fmt(toD(c.tamat)), g = Number(c.tangguhHari ?? 3);
   const st = days > 1 ? `akan tamat pada *${tamat}* (${days} hari lagi)` : days === 1 ? `akan tamat *esok, ${tamat}*` : days === 0 ? `tamat *hari ini, ${tamat}*` : `telah tamat pada *${tamat}*. Sistem akan bertukar ke *mod baca sahaja* dalam ${Math.max(0, g + days)} hari`;
-  return [`Salam ${b?.namaAdmin || "Tuan/Puan"},`, ``, `Langganan *Sistem Jadual MO* untuk *${c.nama}* ${st}.`, b?.harga ? `Yuran: ${RM(b.harga)} sebulan.` : null, ``, `Sila hubungi kami untuk pembaharuan supaya sistem terus berfungsi tanpa gangguan.`, ``, `Terima kasih.`].filter(x => x !== null).join("\n");
+  return [`Salam ${b?.namaAdmin || "Tuan/Puan"},`, ``, `Langganan *MOnitor* untuk *${c.nama}* ${st}.`, b?.harga ? `Yuran: ${RM(b.harga)} sebulan.` : null, ``, `Sila hubungi kami untuk pembaharuan supaya sistem terus berfungsi tanpa gangguan.`, ``, `Terima kasih.`].filter(x => x !== null).join("\n");
 }
 const sentKeys = () => new Set(S.reminders.map(r => r.id));
 function dueToday() { const sk = sentKeys(); return S.clinics.map(c => ({ c, due: reminderDue(c.id, c) })).filter(x => x.due && !sk.has(x.due.key)); }
@@ -199,6 +200,7 @@ async function loadAll() {
   updateBadge();
   try { const bz = await fb.getDoc(fb.doc(db, "ownerConfig", "business")); S.biz = bz.exists() ? bz.data() : {}; } catch (e) { console.warn("biz", e); }
   await loadNotices();
+  await loadRequests();
   await loadApps();
   await loadPlans();
   await Promise.all(S.clinics.map(async c => { try { const r = await fb.getCountFromServer(fb.collection(db, "clinics", c.id, "users")); S.counts[c.id] = r.data().count; } catch (e) { S.counts[c.id] = "?"; } }));
@@ -247,6 +249,7 @@ function pDash() {
    <div class="stat"><span>Kutipan bulan ini</span><b>${RM(pMon)}</b></div>
    <div class="stat"><span>Kutipan tahun ${y}</span><b>${RM(pYr)}</b></div>
   </div>
+  ${S.requests.length ? `<div class="note" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span>🔄 <b>${S.requests.length} permintaan pembaharuan / naik taraf</b> daripada klinik menunggu invois.</span><button class="btn sm pri" id="goInv2">Semak</button></div>` : ""}
   ${S.notices.length ? `<div class="note" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span>📨 <b>${S.notices.length} notis bayaran</b> daripada klinik menunggu pengesahan.</span><button class="btn sm pri" id="goInv">Semak</button></div>` : ""}
   ${appsNew().length ? `<div class="note" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span>📥 <b>${appsNew().length} permohonan klinik baharu</b> menunggu semakan.</span><button class="btn sm pri" id="goApp">Semak</button></div>` : ""}
   ${dueToday().length ? `<div class="note warn" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span>🔔 <b>${dueToday().length} peringatan langganan</b> perlu dihantar hari ini.</span><button class="btn sm pri" id="goRem">Buka Peringatan</button></div>` : ""}
@@ -257,6 +260,7 @@ function pDash() {
   $("#reload").onclick = async () => { await loadAll(); render(); toast("Dikemas kini", "ok"); };
   $("#addC").onclick = () => clinicForm();
   const gi = $("#goInv"); if (gi) gi.onclick = () => $('[data-p="invois"]').click();
+  const gi2 = $("#goInv2"); if (gi2) gi2.onclick = () => $('[data-p="invois"]').click();
   const ga = $("#goApp"); if (ga) ga.onclick = () => $('[data-p="permohonan"]').click();
   const gr = $("#goRem"); if (gr) gr.onclick = () => $('[data-p="peringatan"]').click();
   bindRow();
@@ -300,7 +304,7 @@ function clinicForm(id, pre = null) {
    <fieldset><legend>Langganan</legend>
     <div class="row3"><div><label>Status</label><select name="status">${["percubaan","aktif","digantung"].map(s => `<option value="${s}" ${(c?.status || P.status || "percubaan") === s ? "selected" : ""}>${ST_LABEL[s]}</option>`).join("")}</select></div>
     <div><label>Tarikh tamat *</label><input name="tamat" type="date" required value="${t ? iso(t) : ""}"></div>
-    <div><label>Tempoh tangguh (hari)</label><input name="tangguhHari" type="number" min="0" max="60" value="${c?.tangguhHari ?? 7}"></div></div>
+    <div><label>Tempoh tangguh (hari)</label><input name="tangguhHari" type="number" min="0" max="60" value="${c?.tangguhHari ?? 3}"></div></div>
     <div class="row3"><div><label>Pakej *</label><select name="pakej">${plans().map(p => `<option value="${esc(p.id)}" ${(c?.pakej || b.pakej || "p1") === p.id ? "selected" : ""}>${esc(planLabel(p))}</option>`).join("")}</select></div>
     <div><label>Harga sebulan (RM)</label><input name="harga" type="number" min="0" step="0.01" value="${b.harga ?? ""}"><div class="muted small">diisi ikut pakej (1 bulan)</div></div>
     <div><label>Tarikh mula langganan</label><input name="mula" type="date" value="${esc(b.mula || iso(new Date()))}"></div></div>
@@ -310,6 +314,7 @@ function clinicForm(id, pre = null) {
     <div><label>Telefon (WhatsApp)</label><input name="telefonAdmin" placeholder="012-3456789" value="${esc(b.telefonAdmin || "")}"></div></div>
     <label>Catatan dalaman</label><textarea name="catatan" rows="2">${esc(b.catatan || "")}</textarea>
    </fieldset>
+   ${P.appId ? `<div class="note">${P.tempoh > 0 ? `Pemohon memilih <b>${esc(planOf(P.bill?.pakej)?.nama || "")}</b> · <b>${P.tempoh} bulan</b> · <b>${RM(planPrice(P.bill?.pakej, P.tempoh))}</b>.<label style="display:flex;gap:8px;align-items:center;font-weight:600;color:var(--ink);margin-top:8px"><input type="checkbox" name="autoInv" checked style="width:auto"> Jana invois ${RM(planPrice(P.bill?.pakej, P.tempoh))} secara automatik selepas klinik dicipta</label><div class="muted small">Jumlah dikira semula ikut pakej yang dipilih dalam borang ini. Tarikh tamat = 7 hari (tempoh untuk membayar).</div>${P.prepaid ? `<div style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--line)">💳 Pemohon telah membayar <b>${RM(P.prepaid.jumlah)}</b>${P.prepaid.rujukan ? ` (rujukan ${esc(P.prepaid.rujukan)})` : ""} · <a href="${esc(P.prepaid.bukti)}" target="_blank" rel="noopener">lihat resit</a><label style="display:flex;gap:8px;align-items:center;font-weight:600;color:var(--ink);margin-top:6px"><input type="checkbox" name="prepaidOk" checked style="width:auto"> Bayaran telah disemak &amp; diterima — sahkan bayaran &amp; jana resit</label><div class="muted small">Langganan bermula hari ini selama ${P.tempoh} bulan. Invois ditanda dibayar dan resit dijana serta-merta.</div></div>` : ""}` : `Pemohon memilih <b>percubaan percuma</b>. Tiada invois dijana sekarang.`}</div>` : ""}
    ${c ? "" : `<fieldset><legend>Admin pertama klinik</legend>
     <label style="display:flex;gap:8px;align-items:center;font-weight:600;color:var(--ink)"><input type="checkbox" name="noAdmin" style="width:auto"> Jangan cipta admin (klinik sedia ada yang akan dipindahkan melalui Migrasi Data)</label>
     <div id="adminFields"><div class="row2"><div><label>Nama admin *</label><input name="aNama" placeholder="Dr. …" value="${esc(P.aNama || "")}"></div><div><label>Emel admin *</label><input name="aEmel" type="email" value="${esc(P.aEmel || "")}"></div></div>
@@ -346,13 +351,23 @@ function clinicForm(id, pre = null) {
         }
         await log("Tambah klinik", cid + (noAdmin ? " (tanpa admin)" : "") + (P.appId ? " — permohonan " + P.appId.slice(0, 8).toUpperCase() : ""));
         if (P.appId) { try { await fb.updateDoc(fb.doc(db, "applications", P.appId), { status: "diluluskan", clinicId: cid, diprosesPada: fb.serverTimestamp(), diprosesOleh: S.user.email }); } catch (e) { toast("Klinik dicipta, tetapi status permohonan gagal dikemas kini: " + e.message, "err"); } }
+        let autoInv = null; if (P.tempoh > 0 && f.autoInv?.checked) { try { autoInv = await autoInvoice({ id: cid, nama: pub.nama, negeri: pub.negeri, tamat: P.prepaid && f.prepaidOk?.checked ? null : pub.tamat }, f.pakej.value, P.tempoh, bill.namaAdmin); } catch (e) { toast("Klinik dicipta, tetapi invois gagal dijana: " + e.message, "err"); } }
+        let paidRc = null, paidTamat = null;
+        if (autoInv && P.prepaid && f.prepaidOk?.checked) { try { const r = await recordPrepaid({ id: cid, nama: pub.nama, negeri: pub.negeri, status: pub.status }, autoInv, P.prepaid, P.tempoh); paidRc = r.rc; paidTamat = r.tamat; } catch (e) { toast("Klinik & invois dicipta, tetapi pengesahan bayaran gagal: " + e.message + " — sahkan secara manual di Invois.", "err"); } }
         const link = APP_URL + "?k=" + cid;
+        const aNama = f.aNama?.value.trim() || "", waTel = phoneWa(bill.telefonAdmin); let waSent = false;
+        const waMsg = [`Salam ${bill.namaAdmin || aNama || "Tuan/Puan"},`, "", `Akaun *MOnitor* untuk *${pub.nama}* telah disediakan.`, "",
+          `🔗 *Pautan sistem:*\n${link}`,
+          pin ? `\n👤 *Log masuk admin*\nNama: ${aNama}\nPIN sementara: *${pin}*\n_(Anda akan diminta menukar PIN semasa log masuk pertama. Jangan kongsi PIN ini.)_` : null,
+          paidTamat ? `\n✅ *Bayaran ${RM(autoInv.jumlah)} diterima* — terima kasih!${paidRc ? `\nResit: *${paidRc.no}*` : ""}\nLangganan sah hingga *${fmt(paidTamat)}*.\nResit boleh dimuat turun di menu *Langganan* dalam sistem.` : autoInv ? `\n🧾 *Invois ${autoInv.no}*\nJumlah: *${RM(autoInv.jumlah)}* (${autoInv.bulan} bulan)\nTarikh akhir bayaran: ${fmt(toD(autoInv.tarikhAkhir))}\nLihat, bayar & tekan *Saya telah bayar* di menu *Langganan* dalam sistem.` : pub.status === "percubaan" ? `\n🎁 Tempoh percubaan percuma hingga *${fmt(toD(pub.tamat))}*.` : null,
+          "", "Langkah seterusnya: log masuk → tukar PIN → ikut senarai semak *Setup Awal* dalam nota panduan.", "", "Terima kasih."].filter(x => x !== null).join("\n");
         modal("Klinik dicipta ✅", `<p><b>${esc(pub.nama)}</b> telah didaftarkan.</p>
          <label>Pautan sistem klinik</label><input value="${esc(link)}" readonly onclick="this.select()">
+         ${paidTamat ? `<div class="note">✅ Bayaran <b>${RM(autoInv.jumlah)}</b> disahkan${paidRc ? ` · resit <b>${esc(paidRc.no)}</b> dijana` : ""}. Langganan sah hingga <b>${fmt(paidTamat)}</b>.</div>` : autoInv ? `<div class="note">🧾 Invois <b>${esc(autoInv.no)}</b> — <b>${RM(autoInv.jumlah)}</b> (${autoInv.bulan} bulan) telah dijana. Admin klinik boleh melihat &amp; membayarnya di halaman <b>Langganan</b>.</div>` : ""}
          ${pin ? `<div class="note err"><b>PIN awal admin — dipaparkan sekali sahaja.</b><br>Admin: ${esc(f.aEmel.value.trim())}<div class="pin" style="margin-top:6px">${pin}</div>Berikan kepada admin secara peribadi. Admin akan diminta menukar PIN semasa log masuk pertama.</div>` : `<div class="note warn">Tiada admin dicipta. Gunakan <b>Migrasi Data</b> untuk memindahkan data klinik sedia ada.</div>`}`,
-         `<button class="btn" id="cpy">Salin pautan${pin ? " + PIN" : ""}</button><button class="btn pri" data-x3>Selesai</button>`);
-        $("#cpy").onclick = async () => { try { await navigator.clipboard.writeText(`Sistem Jadual MO — ${pub.nama}\nPautan: ${link}${pin ? `\nNama: ${f.aNama.value.trim()}\nPIN awal: ${pin}` : ""}`); toast("Disalin", "ok"); } catch (e) { toast(e.message, "err"); } };
-        $("[data-x3]").onclick = async () => { if (pin && !(await confirmBox("Tutup? PIN tidak boleh dipaparkan semula.", "Ya, tutup"))) { return; } closeModal(); };
+         `${waTel ? "" : `<span class="muted small" style="margin-right:auto">Tiada no. telefon admin — pilih kenalan dalam WhatsApp.</span>`}<a class="btn pri" id="waSend" target="_blank" rel="noopener" href="https://wa.me/${waTel}?text=${encodeURIComponent(waMsg)}">💬 Hantar kepada admin melalui WhatsApp</a><button class="btn" data-x3>Selesai</button>`);
+        $("#waSend").onclick = () => { waSent = true; log("Maklumat akaun dihantar (WhatsApp)", cid); };
+        $("[data-x3]").onclick = async () => { if (pin && !waSent && !(await confirmBox("Maklumat belum dihantar melalui WhatsApp. Tutup? PIN tidak boleh dipaparkan semula.", "Ya, tutup"))) { return; } closeModal(); };
       }
       await loadAll(); render();
     } catch (e) { toast((e.code === "auth/email-already-in-use" ? "Emel admin sudah wujud dalam Authentication." : e.message), "err"); $("#saveC") && ($("#saveC").disabled = false); }
@@ -370,7 +385,8 @@ async function loadApps() {
   catch (e) { console.warn("applications", e); S.apps = []; }
   updateAppBadge();
 }
-const refOf = a => a.id.slice(0, 8).toUpperCase();
+const refOf = a => a.noPesanan || a.id.slice(0, 8).toUpperCase();
+const buktiLink = a => a.bukti ? `<a class="btn sm" href="${esc(a.bukti)}" target="_blank" rel="noopener">📎 Resit</a>` : "";
 function uniqueKod(k) { k = (k || "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 40); if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(k)) return ""; const used = new Set(S.clinics.map(c => c.id)); if (!used.has(k)) return k; for (let i = 2; i < 100; i++) { const x = (k.slice(0, 36) + "-" + i); if (!used.has(x)) return x; } return ""; }
 function pPermohonan() {
   const tabs = ["baru", "dihubungi", "diluluskan", "ditolak", "semua"]; S.appTab = S.appTab || "baru";
@@ -379,13 +395,13 @@ function pPermohonan() {
   $("#main").innerHTML = head("Permohonan klinik", "Klinik baharu yang mendaftar melalui halaman awam", `<button class="btn" id="cpDaftar">🔗 Salin pautan pendaftaran</button><a class="btn" href="${DAFTAR_URL}" target="_blank">↗ Buka halaman</a><button class="btn" id="reloadA">↻ Muat semula</button>`) + `
   <div class="note">Kongsi pautan <b>${esc(DAFTAR_URL)}</b> kepada bakal pelanggan. Permohonan baharu muncul di sini. <b>Luluskan</b> membuka borang “Tambah klinik” yang sudah diisi — semak, kemudian cipta klinik &amp; admin pertama.</div>
   <div class="tools" style="margin-bottom:12px">${tabs.map(k => `<button class="btn sm ${S.appTab === k ? "pri" : ""}" data-tab="${k}">${k === "semua" ? "Semua" : APP_ST[k]} (${cnt(k)})</button>`).join("")}</div>
-  <div class="card tw">${list.length ? `<table><thead><tr><th>Diterima</th><th>Rujukan</th><th>Klinik</th><th>Pemohon</th><th class="num">MO</th><th>Jenis</th><th>Status</th><th>Tindakan</th></tr></thead><tbody>${list.map(a => `<tr>
+  <div class="card tw">${list.length ? `<table><thead><tr><th>Diterima</th><th>Rujukan</th><th>Klinik</th><th>Pemohon</th><th class="num">MO</th><th>Pakej / tempoh</th><th>Status</th><th>Tindakan</th></tr></thead><tbody>${list.map(a => `<tr>
     <td>${fmt(toD(a.createdAt))}</td><td><code>${refOf(a)}</code></td>
     <td><b>${esc(a.namaKlinik)}</b><div class="muted small">${esc(a.negeri)}${a.kod ? " · kod: " + esc(a.kod) : ""}</div></td>
     <td>${esc(a.nama)}<div class="muted small">${esc(a.emel)} · ${esc(a.telefon)}</div></td>
-    <td class="num">${Number(a.bilMO) || "—"}</td><td>${a.jenis === "langganan" ? "Langganan" : "Percubaan"}<div class="muted small">${esc(planOf(a.pakej)?.nama || "")}</div></td>
-    <td>${appBadgeHtml(a.status)}${a.clinicId ? `<div class="muted small">→ ${esc(a.clinicId)}</div>` : ""}</td>
-    <td><button class="btn sm" data-view="${a.id}">Lihat</button> ${a.status === "baru" || a.status === "dihubungi" ? `<button class="btn sm pri" data-ok="${a.id}">Luluskan</button> <button class="btn sm danger" data-no="${a.id}">Tolak</button>` : ""}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">Tiada permohonan${S.appTab === "semua" ? "" : " dalam kategori ini"}.</div>`}</div>`;
+    <td class="num">${Number(a.bilMO) || "—"}</td><td>${esc(planOf(a.pakej)?.nama || "—")}<div class="muted small">${Number(a.tempoh) > 0 ? `${a.tempoh} bulan · ${RM(planPrice(a.pakej, Number(a.tempoh)))}` : a.jenis === "langganan" ? "Langganan" : "Percubaan percuma"}</div></td>
+    <td>${appBadgeHtml(a.status)}${a.bukti ? `<div class="small" style="color:var(--ok);font-weight:600">💳 Dibayar ${RM(a.jumlah)}</div>` : ""}${a.clinicId ? `<div class="muted small">→ ${esc(a.clinicId)}</div>` : ""}</td>
+    <td><button class="btn sm" data-view="${a.id}">Lihat</button> ${buktiLink(a)} ${a.status === "baru" || a.status === "dihubungi" ? `<button class="btn sm pri" data-ok="${a.id}">Luluskan</button> <button class="btn sm danger" data-no="${a.id}">Tolak</button>` : ""}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">Tiada permohonan${S.appTab === "semua" ? "" : " dalam kategori ini"}.</div>`}</div>`;
   $$("[data-tab]").forEach(b => b.onclick = () => { S.appTab = b.dataset.tab; pPermohonan(); });
   $("#cpDaftar").onclick = async () => { try { await navigator.clipboard.writeText(DAFTAR_URL); toast("Pautan disalin", "ok"); } catch (e) { toast(DAFTAR_URL); } };
   $("#reloadA").onclick = async () => { await loadApps(); pPermohonan(); };
@@ -395,18 +411,18 @@ function pPermohonan() {
 }
 function viewApp(id) {
   const a = S.apps.find(x => x.id === id); if (!a) return; const tel = phoneWa(a.telefon);
-  const wa = `Salam ${a.nama}, terima kasih atas permohonan Sistem Jadual MO untuk ${a.namaKlinik} (rujukan ${refOf(a)}). `;
+  const wa = `Salam ${a.nama}, terima kasih atas permohonan MOnitor untuk ${a.namaKlinik} (rujukan ${refOf(a)}). `;
   const row = (k, v) => `<tr><td class="muted">${k}</td><td style="white-space:normal">${v}</td></tr>`;
-  modal(`Permohonan ${refOf(a)}`, `<table>${row("Status", appBadgeHtml(a.status) + (a.sebab ? ` <span class="muted small">— ${esc(a.sebab)}</span>` : ""))}${row("Diterima", fmt(toD(a.createdAt)))}${row("Klinik", `<b>${esc(a.namaKlinik)}</b> (${esc(a.singkatan)})`)}${row("Negeri", esc(a.negeri))}${row("Kod dicadangkan", esc(a.kod || "—"))}${row("Anggaran MO", Number(a.bilMO) || "—")}${row("Pakej dipilih", esc(planLabel(planOf(a.pakej))))}${row("Pemohon", `${esc(a.nama)}${a.jawatan ? ` — ${esc(a.jawatan)}` : ""}`)}${row("Emel", esc(a.emel))}${row("Telefon", esc(a.telefon))}${row("Jenis", a.jenis === "langganan" ? "Terus melanggan" : "Percubaan percuma")}${row("Catatan", esc(a.catatan || "—"))}${a.clinicId ? row("Klinik dicipta", esc(a.clinicId)) : ""}${a.diprosesOleh ? row("Diproses", `${esc(a.diprosesOleh)} · ${fmt(toD(a.diprosesPada))}`) : ""}</table>`,
-    `${tel ? `<a class="btn" target="_blank" href="https://wa.me/${tel}?text=${encodeURIComponent(wa)}">💬 WhatsApp</a>` : ""}<a class="btn" href="mailto:${encodeURIComponent(a.emel)}?subject=${encodeURIComponent("Permohonan Sistem Jadual MO " + refOf(a))}">✉ Emel</a>${a.status === "baru" ? `<button class="btn" id="mkC">Tanda dihubungi</button>` : ""}<button class="btn danger" id="delA">Padam</button>`);
+  modal(`Permohonan ${refOf(a)}`, `<table>${row("Status", appBadgeHtml(a.status) + (a.sebab ? ` <span class="muted small">— ${esc(a.sebab)}</span>` : ""))}${row("Diterima", fmt(toD(a.createdAt)))}${row("Klinik", `<b>${esc(a.namaKlinik)}</b> (${esc(a.singkatan)})`)}${row("Negeri", esc(a.negeri))}${row("Kod dicadangkan", esc(a.kod || "—"))}${row("Anggaran MO", Number(a.bilMO) || "—")}${row("Pakej dipilih", esc(planLabel(planOf(a.pakej))))}${row("Tempoh", Number(a.tempoh) > 0 ? `${a.tempoh} bulan — <b>${RM(planPrice(a.pakej, Number(a.tempoh)))}</b>${a.jumlah != null && Number(a.jumlah) !== planPrice(a.pakej, Number(a.tempoh)) ? ` <span class="muted small">(pemohon melihat ${RM(a.jumlah)})</span>` : ""}` : "Percubaan percuma")}${a.bukti ? row("Bayaran", `<b>${RM(a.jumlah)}</b> · ${esc(a.tarikhBayar || "")}${a.rujukan ? ` · rujukan <b>${esc(a.rujukan)}</b>` : ""}<div style="margin-top:6px">${a.buktiJenis === "imej" ? `<a href="${esc(a.bukti)}" target="_blank" rel="noopener"><img src="${esc(a.bukti)}" alt="Resit" style="max-height:220px;max-width:100%;border:1px solid var(--line);border-radius:8px"></a>` : `<a class="btn sm" href="${esc(a.bukti)}" target="_blank" rel="noopener">📄 Buka resit (PDF)</a>`}</div><div class="note warn small" style="margin-top:6px">Semak akaun bank anda bahawa bayaran ini benar-benar diterima sebelum meluluskan.</div>`) : Number(a.tempoh) > 0 ? row("Bayaran", `<span class="muted">Tiada resit</span>`) : ""}${row("Pemohon", `${esc(a.nama)}${a.jawatan ? ` — ${esc(a.jawatan)}` : ""}`)}${row("Emel", esc(a.emel))}${row("Telefon", esc(a.telefon))}${row("Jenis", a.jenis === "langganan" ? "Terus melanggan" : "Percubaan percuma")}${row("Catatan", esc(a.catatan || "—"))}${a.clinicId ? row("Klinik dicipta", esc(a.clinicId)) : ""}${a.diprosesOleh ? row("Diproses", `${esc(a.diprosesOleh)} · ${fmt(toD(a.diprosesPada))}`) : ""}</table>`,
+    `${tel ? `<a class="btn" target="_blank" href="https://wa.me/${tel}?text=${encodeURIComponent(wa)}">💬 WhatsApp</a>` : ""}<a class="btn" href="mailto:${encodeURIComponent(a.emel)}?subject=${encodeURIComponent("Permohonan MOnitor " + refOf(a))}">✉ Emel</a>${a.status === "baru" ? `<button class="btn" id="mkC">Tanda dihubungi</button>` : ""}<button class="btn danger" id="delA">Padam</button>`);
   const mk = $("#mkC"); if (mk) mk.onclick = async () => { try { await fb.updateDoc(fb.doc(db, "applications", id), { status: "dihubungi", diprosesPada: fb.serverTimestamp(), diprosesOleh: S.user.email }); a.status = "dihubungi"; await log("Permohonan dihubungi", refOf(a) + " " + a.namaKlinik); closeModal(); updateAppBadge(); pPermohonan(); } catch (e) { toast(e.message, "err"); } };
   $("#delA").onclick = async () => { if (!(await confirmBox(`Padam permohonan <b>${esc(a.namaKlinik)}</b> secara kekal? Ini tidak boleh dibatalkan.`, "Padam"))) return; try { await fb.deleteDoc(fb.doc(db, "applications", id)); S.apps = S.apps.filter(x => x.id !== id); await log("Padam permohonan", refOf(a) + " " + a.namaKlinik); updateAppBadge(); pPermohonan(); toast("Dipadam", "ok"); } catch (e) { toast(e.message, "err"); } };
 }
 function approveApp(id) {
   const a = S.apps.find(x => x.id === id); if (!a) return;
-  const trial = trialDays(), tamat = new Date(); tamat.setDate(tamat.getDate() + (a.jenis === "langganan" ? 7 : trial));
+  const tempoh = Number(a.tempoh) || 0, trial = trialDays(), tamat = new Date(); tamat.setDate(tamat.getDate() + (tempoh > 0 || a.jenis === "langganan" ? 7 : trial));
   const pk = planOf(a.pakej) ? a.pakej : (plans().find(p => Number(a.bilMO) <= p.maxMO) || plans()[plans().length - 1]).id;
-  clinicForm(null, { appId: id, id: uniqueKod(a.kod), nama: a.namaKlinik, singkatan: a.singkatan, negeri: a.negeri, status: "percubaan", tamat, aNama: a.nama, aEmel: a.emel,
+  clinicForm(null, { appId: id, tempoh, prepaid: a.bukti ? { jumlah: Number(a.jumlah) || 0, rujukan: a.rujukan || "", tarikh: a.tarikhBayar || iso(new Date()), bukti: a.bukti, no: refOf(a) } : null, id: uniqueKod(a.kod), nama: a.namaKlinik, singkatan: a.singkatan, negeri: a.negeri, status: "percubaan", tamat, aNama: a.nama, aEmel: a.emel,
     bill: { pakej: pk, pelan: planOf(pk)?.nama || "", namaAdmin: a.nama, telefonAdmin: a.telefon, catatan: `Permohonan ${refOf(a)} · ${Number(a.bilMO) || "?"} MO · ${a.jenis === "langganan" ? "terus melanggan" : "percubaan"}${a.catatan ? " · " + a.catatan : ""}`.slice(0, 500) } });
 }
 function rejectApp(id) {
@@ -426,14 +442,14 @@ async function toggleSuspend(id) {
 function renewForm(id, opt = {}) {
   const c = S.clinics.find(x => x.id === id), b = S.billing[id] || {}; const cur = toD(c.tamat);
   const inv = opt.invoice || null, nt0 = opt.notice || null;
-  const bln0 = inv?.bulan || (b.harga && nt0 ? Math.max(1, Math.round(nt0.jumlah / b.harga)) : 1);
+  const bln0 = inv && inv.bulan != null ? Number(inv.bulan) : (b.harga && nt0 ? Math.max(1, Math.round(nt0.jumlah / b.harga)) : 1);
   const jum0 = nt0 ? nt0.jumlah : inv ? inv.jumlah : planPrice(b.pakej, bln0, b.harga);
   const kd0 = nt0?.kaedah && KAEDAH.includes(nt0.kaedah) ? nt0.kaedah : "Pindahan bank";
   const months = [...new Set([...PLAN_MONTHS, 12, bln0])].sort((a, b) => a - b);
   modal(`${nt0 ? "Sahkan bayaran" : "Lanjut langganan"} — ${esc(c.nama)}`, `<form id="rf">
    <div class="note small">Tarikh tamat semasa: <b>${fmt(cur)}</b> · Harga: <b>${RM(b.harga)}</b>/bulan${inv ? ` · Invois <b>${esc(inv.no)}</b> (${RM(inv.jumlah)})` : ""}${nt0 ? `<br>Notis klinik: ${RM(nt0.jumlah)} · ${esc(nt0.kaedah || "")} · rujukan <b>${esc(nt0.rujukan)}</b>` : ""}</div>
    ${nt0 ? `<div class="note warn small">Semak akaun bank / DuitNow anda dahulu bahawa bayaran ini benar-benar diterima sebelum mengesahkan.</div>` : ""}
-   <div class="row2"><div><label>Tempoh dilanjutkan</label><select name="bln">${months.map(n => `<option value="${n}" ${n === bln0 ? "selected" : ""}>${n} bulan</option>`).join("")}</select></div>
+   <div class="row2"><div><label>Tempoh dilanjutkan</label><select name="bln">${months.map(n => `<option value="${n}" ${n === bln0 ? "selected" : ""}>${n ? n + " bulan" : "Tiada lanjutan (naik taraf)"}</option>`).join("")}</select></div>
    <div><label>Jumlah dibayar (RM) *</label><input name="jumlah" type="number" min="0" step="0.01" required value="${Number(jum0 || 0).toFixed(2)}"></div></div>
    <div class="row2"><div><label>Tarikh bayaran *</label><input name="tarikh" type="date" required value="${esc(nt0?.tarikh || iso(new Date()))}"></div>
    <div><label>Kaedah</label><select name="kaedah">${KAEDAH.map(k => `<option ${k === kd0 ? "selected" : ""}>${k}</option>`).join("")}</select></div></div>
@@ -452,11 +468,13 @@ function renewForm(id, opt = {}) {
       batch.set(pref, pay);
       batch.update(fb.doc(db, "clinics", id), { tamat: fb.Timestamp.fromDate(nt), status: c.status === "digantung" ? "digantung" : "aktif", updatedAt: fb.serverTimestamp() });
       if (inv) batch.update(fb.doc(db, "clinics", id, "invoices", inv.id), { status: "dibayar", paymentId: pref.id, dibayarPada: fb.serverTimestamp() });
+      const swap = inv?.pakej && inv.pakej !== b.pakej && planOf(inv.pakej) && Number(f.bln.value) > 0 ? planOf(inv.pakej) : null;
+      if (swap) { batch.update(fb.doc(db, "clinics", id), { pakej: swap.id, maxMO: Number(swap.maxMO) }); batch.set(fb.doc(db, "billing", id), { pakej: swap.id, pelan: swap.nama, harga: Number(swap.harga?.[1] || 0) }, { merge: true }); }
       if (nt0) batch.update(fb.doc(db, "clinics", id, "paymentNotices", nt0.id), { status: "disahkan", paymentId: pref.id, diprosesPada: fb.serverTimestamp() });
       await batch.commit(); await log(nt0 ? "Sahkan notis bayaran" : "Bayaran & lanjut", `${id} · ${RM(f.jumlah.value)} · ${f.bln.value} bln → ${fmt(nt)}`);
       let rc = null; if (f.resit.checked) { try { rc = await createReceipt(c, { ...pay, id: pref.id }, inv); } catch (e) { toast("Bayaran direkod tetapi resit gagal: " + e.message, "err"); } }
       closeModal(); toast("Bayaran direkod. Langganan dilanjutkan hingga " + fmt(nt) + (rc ? ` · Resit ${rc.no}` : ""), "ok");
-      if (rc) DOCX.open(rc);
+      if (rc) { const tel = phoneWa(b.telefonAdmin); modal("Bayaran disahkan ✅", `<p><b>${esc(c.nama)}</b> — ${RM(pay.jumlah)} direkod. Langganan sah hingga <b>${fmt(nt)}</b>.${swap ? ` Pakej ditukar kepada <b>${esc(swap.nama)}</b>.` : ""}</p><div class="note">🧾 Resit <b>${esc(rc.no)}</b> dijana dan boleh dimuat turun oleh admin klinik di halaman Langganan.</div>${tel ? "" : `<div class="note warn small">Tiada no. telefon admin — pilih kenalan dalam WhatsApp.</div>`}`, `<button class="btn" id="rcView">👁 Lihat resit</button><a class="btn pri" id="rcWa" target="_blank" rel="noopener" href="${waDocLink(c, rc)}">💬 Hantar resit melalui WhatsApp</a><button class="btn" id="rcDone">Selesai</button>`); $("#rcView").onclick = () => DOCX.open(rc); $("#rcWa").onclick = () => log("Resit dihantar (WhatsApp)", `${rc.no} · ${c.nama}`); $("#rcDone").onclick = closeModal; }
       await loadAll(); render();
     } catch (e) { toast(e.message, "err"); $("#saveR").disabled = false; } };
 }
@@ -606,9 +624,102 @@ const planOf = id => plans().find(p => p.id === id) || null;
 function planPrice(pid, bln, fallback = 0) { const p = planOf(pid); if (!p) return Number(fallback || 0) * bln; const h = p.harga || {}; if (h[bln] != null) return Number(h[bln]); /* tempoh lain: gabung 6/3/1 bulan */ let r = bln, t = 0; for (const m of [6, 3, 1]) { while (r >= m && h[m] != null) { t += Number(h[m]); r -= m; } } return t; }
 const planLabel = p => p ? `${p.nama} (hingga ${p.maxMO} MO)` : "—";
 async function loadPlans() { try { const d = await fb.getDoc(fb.doc(db, "publicConfig", "plans")); S.plans = d.exists() ? d.data() : {}; } catch (e) { console.warn("plans", e); S.plans = {}; } }
-const BIZ_PUBLIC = ["syarikat", "telefon", "emel", "bank", "noAkaun", "namaAkaun", "duitnowId", "qr", "arahan"];
+const BIZ_PUBLIC = ["syarikat", "telefon", "emel", "bank", "noAkaun", "namaAkaun", "duitnowId", "qr", "arahan", "cloudName", "uploadPreset"];
 const penjual = () => { const b = S.biz || {}; return { syarikat: b.syarikat || "", ssm: b.ssm || "", alamat: b.alamat || "", telefon: b.telefon || "", emel: b.emel || "", bank: b.bank || "", noAkaun: b.noAkaun || "", namaAkaun: b.namaAkaun || "", duitnowId: b.duitnowId || "", qr: b.qr || "", logo: b.logo || "", notaKaki: b.notaKaki || "" }; };
 const pembeli = c => ({ nama: c.nama, negeri: c.negeri || "", pegawai: S.billing[c.id]?.namaAdmin || "" });
+/* Fasa 5: invois automatik ikut pakej & tempoh (digunakan semasa meluluskan permohonan) */
+/* Fasa 9: pemohon telah membayar semasa mendaftar — rekod bayaran, invois dibayar, resit, langganan bermula hari ini */
+async function recordPrepaid(c, inv, pp, bln) {
+  const nt = addMonths(new Date(), bln); nt.setHours(23, 59, 59);
+  const batch = fb.writeBatch(db); const pref = fb.doc(fb.collection(db, "payments"));
+  const pay = { clinicId: c.id, namaKlinik: c.nama, jumlah: Number(pp.jumlah), tarikh: fb.Timestamp.fromDate(parseIso(pp.tarikh) || new Date()), kaedah: "Pindahan bank", rujukan: pp.rujukan || pp.no, catatan: `Bayaran semasa pendaftaran ${pp.no} · Invois ${inv.no}`, bulan: bln, tamatLama: null, tamatBaharu: fb.Timestamp.fromDate(nt), olehUid: S.user.uid, invoiceId: inv.id, noticeId: null, bukti: pp.bukti || "", createdAt: fb.serverTimestamp() };
+  batch.set(pref, pay);
+  batch.update(fb.doc(db, "clinics", c.id), { tamat: fb.Timestamp.fromDate(nt), status: c.status === "digantung" ? "digantung" : "aktif", updatedAt: fb.serverTimestamp() });
+  batch.update(fb.doc(db, "clinics", c.id, "invoices", inv.id), { status: "dibayar", paymentId: pref.id, dibayarPada: fb.serverTimestamp() });
+  await batch.commit(); await log("Sahkan bayaran pendaftaran", `${c.id} · ${RM(pay.jumlah)} · ${bln} bln → ${fmt(nt)}`);
+  let rc = null; try { rc = await createReceipt(c, { ...pay, id: pref.id }, inv); } catch (e) { toast("Bayaran direkod tetapi resit gagal: " + e.message, "err"); }
+  return { tamat: nt, rc };
+}
+async function autoInvoice(c, pakej, bln, namaAdmin = "") {
+  const pl = planOf(pakej), jumlah = planPrice(pakej, bln), cur = toD(c.tamat);
+  const mula = cur && cur > new Date() ? new Date(cur.getTime() + 864e5) : new Date(); const tamat = addMonths(mula, bln); tamat.setDate(tamat.getDate() - 1);
+  const no = await nextNo("invois");
+  const d = { jenis: "invois", no, status: "belum_bayar", dikeluarkan: fb.Timestamp.fromDate(new Date()), tarikhAkhir: fb.Timestamp.fromDate(cur && cur > new Date() ? cur : new Date(Date.now() + 7 * 864e5)), penjual: penjual(), pembeli: { nama: c.nama, negeri: c.negeri || "", pegawai: namaAdmin },
+    item: [{ perihal: `Langganan MOnitor — ${pl ? `${pl.nama}, hingga ${pl.maxMO} MO` : pakej} — ${bln} bulan`, kuantiti: 1, harga: jumlah }], jumlah, bulan: bln,
+    tempohMula: fb.Timestamp.fromDate(mula), tempohTamat: fb.Timestamp.fromDate(tamat), pautanBayar: "", nota: "", pakej };
+  const ref = fb.doc(fb.collection(db, "clinics", c.id, "invoices")); await fb.setDoc(ref, d); d.id = ref.id; d.clinicId = c.id; await log("Jana invois", `${no} · ${c.nama} · ${RM(jumlah)} (automatik daripada permohonan)`);
+  return d;
+}
+/* ============ Fasa 7: WhatsApp invois / peringatan / resit ============ */
+const isOverdue = d => d.jenis === "invois" && d.status === "belum_bayar" && toD(d.tarikhAkhir) && toD(d.tarikhAkhir) < new Date();
+function waDocMsg(c, d) {
+  const b = S.billing[c.id] || {}, link = APP_URL + "?k=" + c.id, nm = b.namaAdmin || d.pembeli?.pegawai || "Tuan/Puan";
+  const tempoh = d.tempohMula ? `${fmt(toD(d.tempohMula))} – ${fmt(toD(d.tempohTamat))}` : "";
+  if (d.jenis === "resit") return [`Salam ${nm},`, "", `Terima kasih. Bayaran *${RM(d.jumlah)}* untuk *${c.nama}* telah diterima.`, "", `🧾 *Resit ${d.no}*`, d.tarikhBayar ? `Tarikh bayaran: ${fmt(toD(d.tarikhBayar))}` : null, d.rujukan ? `Rujukan: ${d.rujukan}` : null, d.tempohTamat ? `Langganan sah hingga: *${fmt(toD(d.tempohTamat))}*` : null, "", `Resit boleh dilihat & dimuat turun di menu *Langganan*:`, link, "", "Terima kasih atas sokongan anda."].filter(x => x !== null).join("\n");
+  const late = isOverdue(d), biz = S.biz || {};
+  return [`Salam ${nm},`, "", late ? `⚠️ *Peringatan:* invois berikut untuk *${c.nama}* telah melepasi tarikh akhir bayaran.` : `Invois langganan *MOnitor* untuk *${c.nama}* telah dikeluarkan.`, "",
+    `🧾 *Invois ${d.no}*`, `${d.item?.[0]?.perihal || "Langganan"}`, tempoh ? `Tempoh: ${tempoh}` : null, `Jumlah: *${RM(d.jumlah)}*`, d.tarikhAkhir ? `Tarikh akhir bayaran: *${fmt(toD(d.tarikhAkhir))}*` : null, "",
+    biz.bank ? `💳 ${biz.bank} · ${biz.noAkaun} · ${biz.namaAkaun}` : null, biz.duitnowId ? `DuitNow: ${biz.duitnowId}` : null, d.pautanBayar ? `Bayar dalam talian: ${d.pautanBayar}` : null, `Rujukan bayaran: *${d.no}*`, "",
+    `Selepas membayar, tekan *Saya telah bayar* di menu *Langganan*:`, link, "", "Terima kasih."].filter(x => x !== null).join("\n");
+}
+const waDocLink = (c, d) => `https://wa.me/${phoneWa((S.billing[c.id] || {}).telefonAdmin)}?text=${encodeURIComponent(waDocMsg(c, d))}`;
+
+/* ============ Fasa 6 & 8: permintaan pembaharuan / naik taraf daripada klinik ============ */
+async function loadRequests() {
+  const out = [];
+  await Promise.all(S.clinics.map(async c => { try { const q = await fb.getDocs(fb.query(fb.collection(db, "clinics", c.id, "requests"), fb.where("status", "==", "menunggu"))); q.docs.forEach(d => out.push({ id: d.id, clinicId: c.id, ...d.data() })); } catch (e) { console.warn("requests", c.id, e); } }));
+  S.requests = out.sort((a, b) => (toD(a.createdAt) || 0) - (toD(b.createdAt) || 0)); updateInvBadge();
+}
+function upgradeCost(oldP, newP, days) { if (!oldP || !newP || days <= 0) return 0; return Math.max(0, Math.round((Number(newP.harga?.[1] || 0) - Number(oldP.harga?.[1] || 0)) / 30 * days * 100) / 100); }
+function reqTable() {
+  const L = S.requests || [];
+  return L.length ? `<div class="tw"><table><thead><tr><th>Diterima</th><th>Klinik</th><th>Jenis</th><th>Butiran</th><th class="num">Jumlah</th><th></th></tr></thead><tbody>${L.map(r => { const c = S.clinics.find(x => x.id === r.clinicId); const np = planOf(r.pakej), op = planOf(r.pakejLama);
+    const amt = r.jenis === "naiktaraf" ? upgradeCost(op, np, Math.max(0, daysTo(toD(c?.tamat)) || 0)) : planPrice(r.pakej, Number(r.tempoh));
+    return `<tr><td>${toD(r.createdAt) ? toD(r.createdAt).toLocaleString("ms-MY") : "—"}<div class="muted small">${esc(r.nama || "")}</div></td><td><b>${esc(c?.nama || r.clinicId)}</b></td><td>${r.jenis === "naiktaraf" ? `<span class="badge b-tangguh">Naik taraf</span>` : `<span class="badge b-aktif">Pembaharuan</span>`}</td><td>${r.jenis === "naiktaraf" ? `${esc(op?.nama || r.pakejLama || "—")} → <b>${esc(np?.nama || r.pakej)}</b>` : `<b>${esc(np?.nama || r.pakej)}</b> · ${r.tempoh} bulan${r.pakejLama && r.pakejLama !== r.pakej ? ` <span class="muted small">(tukar daripada ${esc(op?.nama || r.pakejLama)})</span>` : ""}`}</td><td class="num"><b>${RM(amt)}</b></td><td><button class="btn sm pri" data-rq="${esc(r.clinicId)}/${esc(r.id)}">${r.jenis === "naiktaraf" ? "Luluskan & jana invois" : "Jana invois"}</button> <button class="btn sm danger" data-rqno="${esc(r.clinicId)}/${esc(r.id)}">Tolak</button></td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">Tiada permintaan menunggu.</div>`;
+}
+function bindRequests() {
+  const get = v => { const [cid, id] = v.split("/"); return S.requests.find(r => r.clinicId === cid && r.id === id); };
+  $$("[data-rq]").forEach(b => b.onclick = () => processRequest(get(b.dataset.rq)));
+  $$("[data-rqno]").forEach(b => b.onclick = () => { const r = get(b.dataset.rqno), c = S.clinics.find(x => x.id === r.clinicId);
+    modal("Tolak permintaan", `<p><b>${esc(c?.nama)}</b></p><label>Sebab (dipaparkan kepada admin klinik)</label><input id="rqs" maxlength="200">`, `<button class="btn" data-x2>Batal</button><button class="btn danger" id="rqNo">Tolak</button>`);
+    $("[data-x2]").onclick = closeModal;
+    $("#rqNo").onclick = async () => { try { await fb.updateDoc(fb.doc(db, "clinics", r.clinicId, "requests", r.id), { status: "ditolak", sebab: $("#rqs").value.trim(), diprosesPada: fb.serverTimestamp() }); await log("Tolak permintaan", `${c?.nama} · ${r.jenis}`); closeModal(); await loadRequests(); render(); toast("Ditolak", "ok"); } catch (e) { toast(e.message, "err"); } }; });
+}
+function processRequest(r) {
+  const c = S.clinics.find(x => x.id === r.clinicId); if (!c) return; const b = S.billing[c.id] || {};
+  const np = planOf(r.pakej), op = planOf(r.pakejLama || c.pakej); if (!np) return toast("Pakej tidak dikenali: " + r.pakej, "err");
+  const up = r.jenis === "naiktaraf", days = Math.max(0, daysTo(toD(c.tamat)) || 0), amt = up ? upgradeCost(op, np, days) : planPrice(r.pakej, Number(r.tempoh));
+  modal(up ? "Luluskan naik taraf" : "Jana invois pembaharuan", `<p><b>${esc(c.nama)}</b> — ${up ? `${esc(op?.nama || "—")} → <b>${esc(np.nama)}</b> (hingga ${np.maxMO} MO)` : `<b>${esc(np.nama)}</b> · ${r.tempoh} bulan`}</p>
+    ${up ? `<div class="note small">Beza sebulan ${RM(Number(np.harga[1]) - Number(op?.harga?.[1] || 0))} ÷ 30 × <b>${days} hari</b> baki (hingga ${fmt(toD(c.tamat))}).<br>Pakej &amp; had MO <b>ditukar serta-merta</b> apabila diluluskan.</div>` : `<div class="note small">Tempoh invois bermula selepas tarikh tamat semasa (${fmt(toD(c.tamat))}).${r.pakejLama && r.pakejLama !== r.pakej ? " Pakej ditukar selepas bayaran disahkan." : ""}</div>`}
+    <label>Jumlah invois (RM)</label><input id="rqAmt" type="number" min="0" step="0.01" value="${amt.toFixed(2)}">${up ? `<div class="muted small">Isi 0 untuk naik taraf tanpa caj (tiada invois dijana).</div>` : ""}`,
+    `<button class="btn" data-x2>Batal</button><button class="btn pri" id="rqGo">${up ? "Luluskan" : "Jana invois"}</button>`);
+  $("[data-x2]").onclick = closeModal;
+  $("#rqGo").onclick = async () => { const j = Math.round(Number($("#rqAmt").value || 0) * 100) / 100; if (!up && !(j > 0)) return toast("Jumlah mesti lebih daripada 0", "err"); $("#rqGo").disabled = true;
+    try { let inv = null;
+      if (up) {
+        await fb.updateDoc(fb.doc(db, "clinics", c.id), { pakej: np.id, maxMO: Number(np.maxMO), updatedAt: fb.serverTimestamp() });
+        await fb.setDoc(fb.doc(db, "billing", c.id), { pakej: np.id, pelan: np.nama, harga: Number(np.harga?.[1] || 0) }, { merge: true });
+        if (j > 0) { const no = await nextNo("invois"), now = new Date(), t = toD(c.tamat);
+          inv = { jenis: "invois", no, status: "belum_bayar", dikeluarkan: fb.Timestamp.fromDate(now), tarikhAkhir: fb.Timestamp.fromDate(new Date(Date.now() + 7 * 864e5)), penjual: penjual(), pembeli: pembeli(c),
+            item: [{ perihal: `Naik taraf ${op?.nama || ""} → ${np.nama} (hingga ${np.maxMO} MO) — beza harga ${days} hari`, kuantiti: 1, harga: j }], jumlah: j, bulan: 0, pakej: np.id,
+            tempohMula: fb.Timestamp.fromDate(now), tempohTamat: fb.Timestamp.fromDate(t || now), pautanBayar: "", nota: "" };
+          const ref = fb.doc(fb.collection(db, "clinics", c.id, "invoices")); await fb.setDoc(ref, inv); inv.id = ref.id; inv.clinicId = c.id; await log("Jana invois", `${no} · ${c.nama} · ${RM(j)} (naik taraf)`); }
+        c.pakej = np.id; c.maxMO = Number(np.maxMO);
+      } else {
+        inv = await autoInvoice(c, np.id, Number(r.tempoh), b.namaAdmin || "");
+        if (Math.abs(inv.jumlah - j) > 0.001) { inv.jumlah = j; inv.item[0].harga = j; await fb.updateDoc(fb.doc(db, "clinics", c.id, "invoices", inv.id), { jumlah: j, item: inv.item }); }
+      }
+      await fb.updateDoc(fb.doc(db, "clinics", c.id, "requests", r.id), { status: up && !inv ? "diluluskan" : "diinvois", invoiceId: inv?.id || null, invoiceNo: inv?.no || null, jumlahInvois: inv ? inv.jumlah : 0, diprosesPada: fb.serverTimestamp() });
+      await log(up ? "Luluskan naik taraf" : "Proses permintaan pembaharuan", `${c.nama} · ${np.nama}${inv ? " · " + inv.no : ""}`);
+      await loadRequests(); render();
+      const tel = phoneWa(b.telefonAdmin);
+      modal(up ? "Naik taraf diluluskan ✅" : "Invois dijana ✅", `<p><b>${esc(c.nama)}</b>${up ? ` kini menggunakan <b>${esc(np.nama)}</b> (hingga ${np.maxMO} MO).` : "."}</p>${inv ? `<div class="note">🧾 Invois <b>${esc(inv.no)}</b> — <b>${RM(inv.jumlah)}</b>. Admin klinik boleh melihat &amp; membayarnya di halaman Langganan.</div>` : `<div class="note">Tiada invois dijana (tanpa caj).</div>`}${tel ? "" : `<div class="note warn small">Tiada no. telefon admin — pilih kenalan dalam WhatsApp.</div>`}`,
+        `${inv ? `<button class="btn" id="rqView">👁 Lihat invois</button><a class="btn pri" id="rqWa" target="_blank" rel="noopener" href="${waDocLink(c, inv)}">💬 Hantar invois melalui WhatsApp</a>` : ""}<button class="btn" id="rqDone">Selesai</button>`);
+      if (inv) { $("#rqView").onclick = () => DOCX.open(inv); $("#rqWa").onclick = () => log("Invois dihantar (WhatsApp)", `${inv.no} · ${c.nama}`); }
+      $("#rqDone").onclick = closeModal;
+    } catch (e) { toast(e.message, "err"); $("#rqGo") && ($("#rqGo").disabled = false); } };
+}
+
 async function nextNo(kind) {
   const y = new Date().getFullYear(), field = `${kind}-${y}`, pre = kind === "resit" ? (S.biz?.prefixResit || "RES") : (S.biz?.prefixInvois || "INV");
   const n = await fb.runTransaction(db, async tx => { const ref = fb.doc(db, "ownerConfig", "counters"); const s = await tx.get(ref); const v = (s.exists() ? (s.data()[field] || 0) : 0) + 1; tx.set(ref, { [field]: v }, { merge: true }); return v; });
@@ -619,7 +730,7 @@ async function loadNotices() {
   await Promise.all(S.clinics.map(async c => { try { const s = await fb.getDocs(fb.query(fb.collection(db, "clinics", c.id, "paymentNotices"), fb.where("status", "==", "menunggu"))); s.docs.forEach(d => out.push({ id: d.id, clinicId: c.id, ...d.data() })); } catch (e) { console.warn("notices", c.id, e); } }));
   S.notices = out.sort((a, b) => (toD(a.createdAt) || 0) - (toD(b.createdAt) || 0)); updateInvBadge();
 }
-function updateInvBadge() { const b = $("#invBadge"); if (!b) return; const n = (S.notices || []).length; b.textContent = n; b.classList.toggle("hidden", !n); }
+function updateInvBadge() { const b = $("#invBadge"); if (!b) return; const n = (S.notices || []).length + (S.requests || []).length; b.textContent = n; b.classList.toggle("hidden", !n); }
 async function loadInvoices() {
   const out = [];
   await Promise.all(S.clinics.map(async c => { const s = await fb.getDocs(fb.query(fb.collection(db, "clinics", c.id, "invoices"), fb.orderBy("dikeluarkan", "desc"), fb.limit(60))); s.docs.forEach(d => out.push({ id: d.id, clinicId: c.id, ...d.data() })); }));
@@ -628,7 +739,7 @@ async function loadInvoices() {
 async function createReceipt(c, pay, inv) {
   const no = await nextNo("resit");
   const d = { jenis: "resit", no, status: "dibayar", dikeluarkan: fb.Timestamp.fromDate(new Date()), penjual: penjual(), pembeli: pembeli(c),
-    item: inv?.item?.length ? inv.item : [{ perihal: `Langganan Sistem Jadual MO — ${pay.bulan} bulan`, kuantiti: 1, harga: pay.jumlah }],
+    item: inv?.item?.length ? inv.item : [{ perihal: `Langganan MOnitor — ${pay.bulan} bulan`, kuantiti: 1, harga: pay.jumlah }],
     jumlah: pay.jumlah, tempohMula: pay.tamatLama && toD(pay.tamatLama) > new Date() ? pay.tamatLama : fb.Timestamp.fromDate(new Date()), tempohTamat: pay.tamatBaharu,
     tarikhBayar: pay.tarikh, kaedah: pay.kaedah, rujukan: pay.rujukan, paymentId: pay.id, invoiceId: inv?.id || null, invoiceNo: inv?.no || null, nota: "" };
   const ref = fb.doc(fb.collection(db, "clinics", c.id, "invoices")); await fb.setDoc(ref, d);
@@ -648,7 +759,7 @@ function invoiceForm(clinicId) {
   </form>`, `<button class="btn" data-x2>Batal</button><button class="btn pri" id="saveI">Jana invois</button>`);
   $("[data-x2]").onclick = closeModal; const f = $("#if");
   const fill = () => { const c = S.clinics.find(x => x.id === f.cid.value), b = S.billing[c.id] || {}, n = Number(f.bln.value); const cur = toD(c.tamat); const mula = cur && cur > new Date() ? new Date(cur.getTime() + 864e5) : new Date(); const tamat = addMonths(mula, n); tamat.setDate(tamat.getDate() - 1);
-    f.mula.value = iso(mula); f.tamat.value = iso(tamat); f.akhir.value = iso(cur && cur > new Date() ? cur : new Date(Date.now() + 7 * 864e5)); const pl = planOf(b.pakej); f.perihal.value = `Langganan Sistem Jadual MO — ${pl ? `${pl.nama}, hingga ${pl.maxMO} MO` : (b.pelan || "Standard")} — ${n} bulan`; f.jumlah.value = planPrice(b.pakej, n, b.harga).toFixed(2); };
+    f.mula.value = iso(mula); f.tamat.value = iso(tamat); f.akhir.value = iso(cur && cur > new Date() ? cur : new Date(Date.now() + 7 * 864e5)); const pl = planOf(b.pakej); f.perihal.value = `Langganan MOnitor — ${pl ? `${pl.nama}, hingga ${pl.maxMO} MO` : (b.pelan || "Standard")} — ${n} bulan`; f.jumlah.value = planPrice(b.pakej, n, b.harga).toFixed(2); };
   f.cid.onchange = fill; f.bln.onchange = fill; fill();
   $("#saveI").onclick = async () => { if (!f.reportValidity()) return; $("#saveI").disabled = true;
     try { const c = S.clinics.find(x => x.id === f.cid.value); const no = await nextNo("invois");
@@ -678,14 +789,15 @@ function bindNotices() {
 
 async function pInvois() {
   $("#main").innerHTML = head("Invois & Resit", "Jana invois, sahkan notis bayaran daripada klinik, cetak resit", `<select id="fcI" style="width:auto"><option value="">Semua klinik</option>${S.clinics.map(c => `<option value="${esc(c.id)}">${esc(c.nama)}</option>`).join("")}</select><select id="fjI" style="width:auto"><option value="">Invois &amp; resit</option><option value="invois">Invois sahaja</option><option value="resit">Resit sahaja</option></select><button class="btn pri" id="newI">+ Invois baharu</button>`) +
-   `<div class="card"><h3>📨 Notis bayaran daripada klinik (menunggu pengesahan)</h3><div id="ntab">${noticeTable()}</div></div><div class="card"><h3>🧾 Dokumen</h3><div id="itab"><div class="empty">Memuatkan…</div></div></div>`;
-  bindNotices(); $("#newI").onclick = () => invoiceForm();
+   `<div class="card"><h3>🔄 Permintaan pembaharuan / naik taraf daripada klinik</h3><div id="rqtab">${reqTable()}</div></div><div class="card"><h3>📨 Notis bayaran daripada klinik (menunggu pengesahan)</h3><div id="ntab">${noticeTable()}</div></div><div class="card"><h3>🧾 Dokumen</h3><div id="itab"><div class="empty">Memuatkan…</div></div></div>`;
+  bindNotices(); bindRequests(); $("#newI").onclick = () => invoiceForm();
   try { await loadInvoices(); } catch (e) { $("#itab").innerHTML = `<div class="note err">${esc(e.message)}</div>`; return; }
   const SB = { belum_bayar: `<span class="badge b-tangguh">Belum bayar</span>`, dibayar: `<span class="badge b-aktif">Dibayar</span>`, batal: `<span class="badge b-digantung">Batal</span>` };
   const draw = () => { const cid = $("#fcI").value, j = $("#fjI").value; const L = S.invoices.filter(d => (!cid || d.clinicId === cid) && (!j || d.jenis === j));
-    $("#itab").innerHTML = L.length ? `<div class="tw"><table><thead><tr><th>No.</th><th>Jenis</th><th>Tarikh</th><th>Klinik</th><th>Tempoh</th><th class="num">Jumlah</th><th>Status</th><th></th></tr></thead><tbody>${L.map(d => `<tr><td><b>${esc(d.no)}</b></td><td>${d.jenis === "resit" ? "Resit" : "Invois"}</td><td>${fmt(toD(d.dikeluarkan))}</td><td>${esc(d.pembeli?.nama || d.clinicId)}</td><td class="small">${fmt(toD(d.tempohMula))} – ${fmt(toD(d.tempohTamat))}</td><td class="num">${RM(d.jumlah)}</td><td>${d.jenis === "resit" ? `<span class="badge b-aktif">Resit</span>` : SB[d.status] || esc(d.status)}</td><td><button class="btn sm" data-view="${esc(d.clinicId)}/${esc(d.id)}">👁 Lihat / PDF</button>${d.jenis === "invois" && d.status === "belum_bayar" ? ` <button class="btn sm pri" data-paid="${esc(d.clinicId)}/${esc(d.id)}">Tanda dibayar</button> <button class="btn sm danger" data-void="${esc(d.clinicId)}/${esc(d.id)}">Batal</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">Tiada dokumen.</div>`;
+    $("#itab").innerHTML = L.length ? `<div class="tw"><table><thead><tr><th>No.</th><th>Jenis</th><th>Tarikh</th><th>Klinik</th><th>Tempoh</th><th class="num">Jumlah</th><th>Status</th><th></th></tr></thead><tbody>${L.map(d => `<tr><td><b>${esc(d.no)}</b></td><td>${d.jenis === "resit" ? "Resit" : "Invois"}</td><td>${fmt(toD(d.dikeluarkan))}</td><td>${esc(d.pembeli?.nama || d.clinicId)}</td><td class="small">${fmt(toD(d.tempohMula))} – ${fmt(toD(d.tempohTamat))}</td><td class="num">${RM(d.jumlah)}</td><td>${d.jenis === "resit" ? `<span class="badge b-aktif">Resit</span>` : SB[d.status] || esc(d.status)}</td><td><button class="btn sm" data-view="${esc(d.clinicId)}/${esc(d.id)}">👁 Lihat / PDF</button>${d.status !== "batal" ? ` <a class="btn sm" target="_blank" rel="noopener" data-wa="${esc(d.clinicId)}/${esc(d.id)}" title="${d.jenis === "resit" ? "Hantar resit melalui WhatsApp" : "Hantar invois / peringatan bayaran melalui WhatsApp"}">💬 ${d.jenis === "resit" ? "Resit" : isOverdue(d) ? "Peringatan" : "Invois"}</a>` : ""}${d.jenis === "invois" && d.status === "belum_bayar" ? ` <button class="btn sm pri" data-paid="${esc(d.clinicId)}/${esc(d.id)}">Tanda dibayar</button> <button class="btn sm danger" data-void="${esc(d.clinicId)}/${esc(d.id)}">Batal</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">Tiada dokumen.</div>`;
     const get = v => { const [c, id] = v.split("/"); return S.invoices.find(d => d.clinicId === c && d.id === id); };
     $$("[data-view]").forEach(b => b.onclick = () => DOCX.open(get(b.dataset.view)));
+    $$("[data-wa]").forEach(b => { const d = get(b.dataset.wa), c = S.clinics.find(x => x.id === d.clinicId) || { id: d.clinicId, nama: d.pembeli?.nama }; b.href = waDocLink(c, d); b.onclick = () => log(d.jenis === "resit" ? "Resit dihantar (WhatsApp)" : "Invois dihantar (WhatsApp)", `${d.no} · ${c.nama}`); });
     $$("[data-paid]").forEach(b => b.onclick = () => { const d = get(b.dataset.paid); renewForm(d.clinicId, { invoice: d }); });
     $$("[data-void]").forEach(b => b.onclick = async () => { const d = get(b.dataset.void); if (!(await confirmBox(`Batalkan invois <b>${esc(d.no)}</b>?`, "Batalkan"))) return; try { await fb.updateDoc(fb.doc(db, "clinics", d.clinicId, "invoices", d.id), { status: "batal" }); await log("Batal invois", d.no); d.status = "batal"; draw(); } catch (e) { toast(e.message, "err"); } });
   };
@@ -701,7 +813,8 @@ function pPerniagaan() {
     <label>Alamat</label><textarea name="alamat" rows="2">${esc(b.alamat || "")}</textarea><div class="row2">${I("telefon", "Telefon", "012-3456789")}${I("emel", "Emel", "", "email")}</div></fieldset>
    <fieldset><legend>Cara pembayaran (dipaparkan kepada admin klinik)</legend><div class="row3">${I("bank", "Bank", "Maybank")}${I("noAkaun", "No. akaun")}${I("namaAkaun", "Nama pemegang akaun")}</div>
     <div class="row2">${I("duitnowId", "DuitNow ID (pilihan)", "no. telefon / MyKad / SSM")}<div><label>QR DuitNow (pilihan)</label><input type="file" name="qrf" accept="image/*">${b.qr ? `<img src="${esc(b.qr)}" style="height:70px;margin-top:6px;border:1px solid var(--line);border-radius:6px"> <label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" name="qrDel" style="width:auto">buang</label>` : ""}</div></div>
-    <label>Arahan tambahan kepada klinik (pilihan)</label><textarea name="arahan" rows="2" placeholder="cth: Hantar notis bayaran dalam sistem selepas membuat pindahan.">${esc(b.arahan || "")}</textarea></fieldset>
+    <label>Arahan tambahan kepada klinik (pilihan)</label><textarea name="arahan" rows="2" placeholder="cth: Hantar notis bayaran dalam sistem selepas membuat pindahan.">${esc(b.arahan || "")}</textarea><div class="muted small">No. <b>Telefon</b> di atas digunakan untuk butang WhatsApp pemohon selepas mendaftar.</div></fieldset>
+   <fieldset><legend>Muat naik resit (Cloudinary) — untuk halaman pendaftaran</legend><div class="row2">${I("cloudName", "Cloud name", "cth: dxyz123ab")}${I("uploadPreset", "Upload preset (Unsigned)", "cth: resit_jadualmo")}</div><div class="muted small">Cloudinary → Settings → Upload → Upload presets → <b>Add upload preset</b> → Signing mode: <b>Unsigned</b>. Jangan masukkan API Secret di sini. ${b.cloudName && b.uploadPreset ? `<span style="color:var(--ok);font-weight:700">✓ Disediakan</span>` : `<span style="color:var(--err);font-weight:700">Belum disediakan — pemohon berbayar tidak dapat memuat naik resit.</span>`}</div></fieldset>
    <fieldset><legend>Invois &amp; resit</legend><div class="row3">${I("prefixInvois", "Awalan no. invois", "INV")}${I("prefixResit", "Awalan no. resit", "RES")}<div><label>Logo (pilihan)</label><input type="file" name="logof" accept="image/*">${b.logo ? `<img src="${esc(b.logo)}" style="height:40px;margin-top:6px"> <label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" name="logoDel" style="width:auto">buang</label>` : ""}</div></div>
     <label>Nota kaki (pilihan)</label><textarea name="notaKaki" rows="2" placeholder="cth: Terima kasih atas sokongan anda.">${esc(b.notaKaki || "")}</textarea></fieldset>
    <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" id="prev">👁 Pratonton invois</button><button class="btn pri" id="saveB">Simpan</button></div></form>`;
@@ -719,11 +832,11 @@ function pPerniagaan() {
       await log("Kemas kini pakej & harga", pakej.map(p => `${p.nama}: ${p.maxMO} MO, RM${p.harga[1]}/${p.harga[3]}/${p.harga[6]}`).join(" · ") + ` · percubaan ${d.hariPercubaan} hari`);
       toast("Pakej disimpan" + (fix.length ? ` — had MO ${fix.length} klinik dikemas kini` : ""), "ok"); pPerniagaan();
     } catch (err) { toast(err.message, "err"); $("#saveP").disabled = false; } };
-  const collect = async () => { const f = $("#bf"); const d = {}; ["syarikat", "ssm", "alamat", "telefon", "emel", "bank", "noAkaun", "namaAkaun", "duitnowId", "arahan", "prefixInvois", "prefixResit", "notaKaki"].forEach(k => d[k] = f[k].value.trim());
+  const collect = async () => { const f = $("#bf"); const d = {}; ["syarikat", "ssm", "alamat", "telefon", "emel", "bank", "noAkaun", "namaAkaun", "duitnowId", "arahan", "prefixInvois", "prefixResit", "notaKaki", "cloudName", "uploadPreset"].forEach(k => d[k] = f[k].value.trim());
     d.qr = f.qrDel?.checked ? "" : (f.qrf.files[0] ? await readImage(f.qrf.files[0], 360) : (b.qr || ""));
     d.logo = f.logoDel?.checked ? "" : (f.logof.files[0] ? await readImage(f.logof.files[0], 300) : (b.logo || ""));
     d.prefixInvois = (d.prefixInvois || "INV").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8) || "INV"; d.prefixResit = (d.prefixResit || "RES").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8) || "RES"; return d; };
-  $("#prev").onclick = async () => { try { const d = await collect(); const old = S.biz; S.biz = d; const c = S.clinics[0] || { nama: "Klinik Contoh", negeri: "Perak", id: "x" }; DOCX.open({ jenis: "invois", no: `${d.prefixInvois}-${new Date().getFullYear()}-0000`, status: "belum_bayar", dikeluarkan: new Date(), tarikhAkhir: new Date(Date.now() + 7 * 864e5), penjual: penjual(), pembeli: pembeli(c), item: [{ perihal: "Langganan Sistem Jadual MO — 1 bulan (contoh)", kuantiti: 1, harga: 150 }], jumlah: 150, tempohMula: new Date(), tempohTamat: addMonths(new Date(), 1), nota: "PRATONTON" }); S.biz = old; } catch (e) { toast(e.message, "err"); } };
+  $("#prev").onclick = async () => { try { const d = await collect(); const old = S.biz; S.biz = d; const c = S.clinics[0] || { nama: "Klinik Contoh", negeri: "Perak", id: "x" }; DOCX.open({ jenis: "invois", no: `${d.prefixInvois}-${new Date().getFullYear()}-0000`, status: "belum_bayar", dikeluarkan: new Date(), tarikhAkhir: new Date(Date.now() + 7 * 864e5), penjual: penjual(), pembeli: pembeli(c), item: [{ perihal: "Langganan MOnitor — 1 bulan (contoh)", kuantiti: 1, harga: 150 }], jumlah: 150, tempohMula: new Date(), tempohTamat: addMonths(new Date(), 1), nota: "PRATONTON" }); S.biz = old; } catch (e) { toast(e.message, "err"); } };
   $("#bf").onsubmit = async e => { e.preventDefault(); if (!$("#bf").reportValidity()) return; if (!$("#bf").syarikat.value.trim()) return toast("Isi nama syarikat.", "err"); $("#saveB").disabled = true;
     try { const d = await collect(); const pub = Object.fromEntries(BIZ_PUBLIC.map(k => [k, d[k] || ""]));
       await fb.setDoc(fb.doc(db, "ownerConfig", "business"), d); await fb.setDoc(fb.doc(db, "publicConfig", "payment"), pub); S.biz = d; await log("Kemas kini maklumat perniagaan"); toast("Disimpan", "ok"); pPerniagaan();

@@ -7,13 +7,18 @@ const rep = (a, b, n = 1) => { const c = s.split(a).length - 1; if (c !== n) thr
 
 /* ---- 1. Jenama statik → diisi semasa runtime ---- */
 rep('content="Sistem Pengurusan Jadual Kerja Pegawai Perubatan Klinik Kesihatan Gopeng"', 'content="Sistem Pengurusan Jadual Kerja Pegawai Perubatan"');
-rep('<title>Sistem Pengurusan Jadual MO | Klinik Kesihatan Gopeng</title>', '<title>Sistem Pengurusan Jadual MO</title>');
-rep('%22name%22%3A%22Jadual%20MO%20KK%20Gopeng%22', '%22name%22%3A%22Jadual%20MO%22');
+rep('<title>Sistem Pengurusan Jadual MO | Klinik Kesihatan Gopeng</title>', '<title>MOnitor — Sistem Pengurusan Jadual MO</title>');
+rep('%22name%22%3A%22Jadual%20MO%20KK%20Gopeng%22', '%22name%22%3A%22MOnitor%22');
 rep('<strong>KLINIK KESIHATAN GOPENG</strong>', '<strong data-cl="up">KLINIK</strong>');
 rep('Sistem dalaman • Klinik Kesihatan Gopeng', 'Sistem dalaman • <span data-cl="nama">Klinik</span>');
 rep('<strong>KK GOPENG</strong>', '<strong data-cl="sup">KLINIK</strong>');
 rep('<div class="sidebar-bottom">Klinik Kesihatan Gopeng<br>', '<div class="sidebar-bottom"><span data-cl="nama">Klinik</span><br>');
 rep('<span class="t-long">Klinik Kesihatan Gopeng</span><span class="t-short">KK Gopeng</span>', '<span class="t-long" data-cl="nama">Klinik</span><span class="t-short" data-cl="short">Klinik</span>');
+/* ---- 1b. Nama rasmi sistem: MOnitor ---- */
+rep('%22short_name%22%3A%22Jadual%20MO%22', '%22short_name%22%3A%22MOnitor%22');
+rep('<span>Sistem Pengurusan Jadual MO</span>', '<span>MOnitor · Sistem Pengurusan Jadual MO</span>');
+rep('<span>Pengurusan Jadual MO</span>', '<span>MOnitor · Jadual MO</span>');
+rep('melalui sistem Jadual MO', 'melalui sistem MOnitor');
 /* ---- 2. Jenama dalam JS ---- */
 rep('<div class="eyebrow">KLINIK KESIHATAN GOPENG</div>', '<div class="eyebrow">${esc(CL.up)}</div>');
 rep('KEMENTERIAN KESIHATAN MALAYSIA · KLINIK KESIHATAN GOPENG', 'KEMENTERIAN KESIHATAN MALAYSIA · ${esc(CL.up)}');
@@ -38,7 +43,7 @@ const CL = {get nama(){return CLINIC?.nama||"Klinik"},get short(){return CLINIC?
 {const q=new URLSearchParams(location.search).get("k");const v=(q||localStorage.getItem("jmo-clinic")||"").trim().toLowerCase();if(/^[a-z0-9][a-z0-9-]{1,39}$/.test(v)){CID=v;localStorage.setItem("jmo-clinic",v);if(!q)history.replaceState(null,"",location.pathname+"?k="+v+location.hash)}}
 const LOCK_MSG={tiada:"Pautan klinik tidak sah atau klinik belum didaftarkan. Sila semak pautan daripada pentadbir klinik.",digantung:"Akaun klinik ini telah digantung. Sila hubungi pembekal sistem.",tamat:"Langganan klinik telah tamat. Sistem dalam mod baca sahaja — data tidak boleh diubah. Sila hubungi pembekal sistem untuk memperbaharui."};
 function tsDate(v){return v?.toDate?v.toDate():(v&&typeof v.seconds==="number"?new Date(v.seconds*1000):(v?new Date(v):null))}
-function clinicLock(c){if(!c)return "tiada";if(c.status==="digantung")return "digantung";const t=tsDate(c.tamat);if(!t)return null;const g=Number(c.tangguhHari??7);if(Date.now()>t.getTime()+g*864e5)return "tamat";if(Date.now()>t.getTime())return "tangguh";return null}
+function clinicLock(c){if(!c)return "tiada";if(c.status==="digantung")return "digantung";const t=tsDate(c.tamat);if(!t)return null;const g=Number(c.tangguhHari??3);if(Date.now()>t.getTime()+g*864e5)return "tamat";if(Date.now()>t.getTime())return "tangguh";return null}
 function daysLeft(){const t=tsDate(CLINIC?.tamat);return t?Math.ceil((t.getTime()-Date.now())/864e5):null}`);
 
 rep('auth = fb.getAuth(app); db = fb.getFirestore(app);',
@@ -65,7 +70,7 @@ rep('data-route="audit"><span class="ico"><i class=fi-audit></i></span>Rekod Akt
 rep('const allowed=["dashboard","jadual","saya","cuti","swap","hr","tetapan","audit","profil","bantuan","makluman"];', 'const allowed=["dashboard","jadual","saya","cuti","swap","hr","tetapan","audit","profil","bantuan","makluman","langganan"];');
 rep('if(!isAdmin()&&["hr","tetapan","audit","bantuan","makluman"].includes(r))', 'if(!isAdmin()&&["hr","tetapan","audit","bantuan","makluman","langganan"].includes(r))');
 rep('audit:renderAudit,profil:renderProfile,', 'audit:renderAudit,langganan:renderLangganan,profil:renderProfile,');
-rep('state.route==="audit")loadAudit();', 'state.route==="audit")loadAudit();if(state.route==="langganan"){loadLangganan();on("lgPaid",paidNoticeModal)}');
+rep('state.route==="audit")loadAudit();', 'state.route==="audit")loadAudit();if(state.route==="langganan"){loadLangganan();on("lgPaid",paidNoticeModal);on("lgRenew",renewModal)}');
 { const own = fs.readFileSync(path.join(__dirname, "owner.html"), "utf8"); const a = own.indexOf("/*DOC-START*/"), b = own.indexOf("/*DOC-END*/"); if (a < 0 || b < 0) throw new Error("DOCX tiada dalam owner.html");
   const lg = fs.readFileSync(path.join(__dirname, "app_langganan.js"), "utf8");
   rep('/* ===== Log masuk PIN: nama + PIN 6 digit; PIN = kata laluan Firebase Auth ===== */', own.slice(a, b + 11) + "\n" + lg + "\n/* ===== Log masuk PIN: nama + PIN 6 digit; PIN = kata laluan Firebase Auth ===== */"); }
@@ -73,7 +78,7 @@ rep('state.route==="audit")loadAudit();', 'state.route==="audit")loadAudit();if(
 /* ---- 4d. Fasa 5: had MO ikut pakej ---- */
 rep('async function createMOAccount(form,data){if(!db||!auth)throw new Error("Firebase belum tersedia");', 'async function createMOAccount(form,data){if(!db||!auth)throw new Error("Firebase belum tersedia");if(data.aktif!==false)moLimitCheck(1);');
 rep('const uid=cred.user.uid;try{const batch=fb.writeBatch(db);batch.set(fb.doc(db,"users",uid),{...data,emel:form.emel.value.trim(),role:"mo"', 'const uid=cred.user.uid;if(data.aktif!==false)__moNew.add(uid);try{const batch=fb.writeBatch(db);batch.set(fb.doc(db,"users",uid),{...data,emel:form.emel.value.trim(),role:"mo"');
-rep('$("#runImport").onclick=async()=>{const todo=rows.filter(r=>!r.errors.length).slice(0,IMPORT_MAX);if(!todo.length)return;', '$("#runImport").onclick=async()=>{const todo=rows.filter(r=>!r.errors.length).slice(0,IMPORT_MAX);if(!todo.length)return;{const room=moRoom();if(todo.length>room){toast(room?`Had pakej: hanya ${room} lagi MO boleh ditambah (${moActive()}/${moMax()}). Kurangkan baris atau naik taraf pakej.`:`Had pakej dicapai (${moActive()}/${moMax()} MO). Naik taraf pakej untuk menambah MO.`,"error");return}}');
+rep('$("#runImport").onclick=async()=>{const todo=rows.filter(r=>!r.errors.length).slice(0,IMPORT_MAX);if(!todo.length)return;', '$("#runImport").onclick=async()=>{const todo=rows.filter(r=>!r.errors.length).slice(0,IMPORT_MAX);if(!todo.length)return;{const room=moRoom();if(todo.length>room){toast(room?`Had pakej: hanya ${room} lagi MO boleh ditambah (${moActive()}/${moMax()}). Kurangkan baris atau minta naik taraf di menu Langganan.`:`Had pakej dicapai (${moActive()}/${moMax()} MO). Minta naik taraf di menu Langganan untuk menambah MO.`,"error");return}}');
 
 /* ---- 5. Paparan jenama, sepanduk langganan, sembunyi Panduan Firebase ---- */
 s = s.replace('</style>', () => `[data-route="bantuan"]{display:none!important}
@@ -84,10 +89,10 @@ s = s.replace('</style>', () => `[data-route="bantuan"]{display:none!important}
 // sisip selepas pendengar onAuthStateChanged
 rep('/* ===== Log masuk PIN: nama + PIN 6 digit; PIN = kata laluan Firebase Auth ===== */',
 `/* ===== MULTI-KLINIK: jenama & status langganan ===== */
-function applyBrand(){$$("[data-cl]").forEach(e=>e.textContent=CL[e.dataset.cl]);document.title="Jadual MO | "+CL.nama}
+function applyBrand(){$$("[data-cl]").forEach(e=>e.textContent=CL[e.dataset.cl]);document.title="MOnitor | "+CL.nama}
 function subBanner(){let b=$("#subBanner");const app=!$("#appView").classList.contains("hidden");let msg="",cls="";
  if(CLOCK==="tamat"){msg="🔒 "+LOCK_MSG.tamat;cls="err"}
- else if(app&&isAdmin()){const d=daysLeft();if(CLOCK==="tangguh"){const g=Number(CLINIC.tangguhHari??7)+d;msg=\`⚠️ Langganan klinik telah tamat. Sistem akan bertukar ke mod baca sahaja dalam \${Math.max(0,g)} hari. Sila hubungi pembekal sistem.\`;cls="err"}else if(d!==null&&d<=14){msg=\`⏰ Langganan klinik akan tamat dalam \${d} hari (\${tsDate(CLINIC.tamat).toLocaleDateString("ms-MY",{day:"numeric",month:"long",year:"numeric"})}). Sila hubungi pembekal sistem untuk memperbaharui.\`;cls="warn"}}
+ else if(app&&isAdmin()){const d=daysLeft();if(CLOCK==="tangguh"){const g=Number(CLINIC.tangguhHari??3)+d;msg=\`⚠️ Langganan klinik telah tamat. Sistem akan bertukar ke mod baca sahaja dalam \${Math.max(0,g)} hari. Sila hubungi pembekal sistem.\`;cls="err"}else if(d!==null&&d<=14){msg=\`⏰ Langganan klinik akan tamat dalam \${d} hari (\${tsDate(CLINIC.tamat).toLocaleDateString("ms-MY",{day:"numeric",month:"long",year:"numeric"})}). Sila hubungi pembekal sistem untuk memperbaharui.\`;cls="warn"}}
  if(!msg){b&&b.remove();return}if(!b){b=document.createElement("div");b.id="subBanner";document.body.prepend(b)}b.className=cls;b.textContent=msg}
 applyBrand();
 if(FIREBASE_READY&&(CLOCK==="tiada"||CLOCK==="digantung")){const m=!CID?"Pautan tidak lengkap — gunakan pautan klinik anda (contoh …/app.html?k=kodklinik).":LOCK_MSG[CLOCK];setTimeout(()=>{showLoginMessage(m,true);$$("#loginView button, #loginView input, #loginView select").forEach(e=>e.disabled=true)},0);if(auth&&auth.currentUser)fb.signOut(auth)}

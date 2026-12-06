@@ -22,8 +22,8 @@ Tempoh percubaan percuma lalai: **5 hari**.
 ## Di mana pakej digunakan
 | Tempat | Apa berlaku |
 |---|---|
-| Halaman pendaftaran (`daftar.html`) | Pemohon memilih pakej. Pakej dicadangkan ikut anggaran bilangan MO, dan pemohon tidak boleh memilih pakej yang terlalu kecil. |
-| Permohonan → **Luluskan** | Pakej pemohon diisi dalam borang, tarikh tamat = hari ini + hari percubaan. |
+| Halaman pendaftaran (`daftar.html`) | Pemohon memilih **pakej** dan **tempoh** (percubaan / 1 / 3 / 6 bulan). Kotak **Ringkasan permohonan** memaparkan harga biasa, diskaun, purata sebulan, kos se-MO dan **Jumlah perlu dibayar**. Butang menunjukkan jumlah (cth. *Hantar permohonan — RM89.00*). |
+| Permohonan → **Luluskan** | Pakej pemohon diisi dalam borang. Percubaan: tarikh tamat = hari ini + hari percubaan. Berbayar: tarikh tamat = hari ini + 7 hari (tempoh membayar), dan **invois dijana automatik** (kotak boleh dinyahtanda) dengan jumlah ikut pakej & tempoh. Admin klinik terus nampak invois di halaman Langganan. |
 | Borang klinik | Pilih pakej → *Harga sebulan* diisi automatik. Had MO disimpan dalam dokumen klinik. |
 | **Invois baharu** / **Lanjut** | Tempoh 1, 3 atau 6 bulan → jumlah diambil terus daripada harga pakej (12 bulan = 6 + 6). Perihal invois menyebut nama pakej. |
 | Klinik & Langganan | Lajur Pengguna menunjukkan cth. `14 / 20 MO`. |

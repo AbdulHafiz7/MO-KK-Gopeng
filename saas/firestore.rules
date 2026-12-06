@@ -26,18 +26,20 @@ service cloud.firestore {
   match /reminders/{id} { allow read, create, update: if isOwner(); allow delete: if false; }
   match /ownerStats/{id} { allow read, create, update: if isOwner(); allow delete: if false; }
   // Fasa 3: maklumat bayaran awam (akaun bank, DuitNow, QR) — dibaca oleh admin klinik
-  match /publicConfig/{id} { allow read: if signedIn() || id == 'plans'; allow write: if isOwner(); } // 'plans' (Fasa 5) dibaca oleh daftar.html tanpa log masuk
+  match /publicConfig/{id} { allow read: if signedIn() || id in ['plans','payment']; allow write: if isOwner(); } // 'plans' (Fasa 5) dibaca oleh daftar.html tanpa log masuk
   // Fasa 4: permohonan klinik baharu dari halaman awam daftar.html (tanpa log masuk).
   // Sesiapa boleh MENCIPTA satu permohonan yang sah; hanya pemilik boleh membaca/mengubah/memadam.
   function str(d, k, mn, mx) { return d[k] is string && d[k].size() >= mn && d[k].size() <= mx; }
   function validApp(d) {
-    return d.keys().hasOnly(['namaKlinik','singkatan','negeri','kod','bilMO','pakej','nama','jawatan','emel','telefon','jenis','catatan','status','createdAt'])
-      && d.keys().hasAll(['namaKlinik','singkatan','negeri','kod','bilMO','pakej','nama','jawatan','emel','telefon','jenis','catatan','status','createdAt'])
+    return d.keys().hasOnly(['namaKlinik','singkatan','negeri','kod','bilMO','pakej','nama','jawatan','emel','telefon','jenis','tempoh','jumlah','catatan','status','createdAt','noPesanan','bukti','buktiJenis','rujukan','tarikhBayar'])
+      && d.keys().hasAll(['namaKlinik','singkatan','negeri','kod','bilMO','pakej','nama','jawatan','emel','telefon','jenis','tempoh','jumlah','catatan','status','createdAt','noPesanan'])
+      && d.noPesanan is string && d.noPesanan.matches('^ORD-[0-9]{6}-[A-Z0-9]{4}$')
+      && (d.tempoh == 0 || (d.bukti is string && d.bukti.size() < 400 && d.bukti.matches('^https://res[.]cloudinary[.]com/.*') && d.buktiJenis in ['imej','pdf'] && str(d,'rujukan',0,60) && str(d,'tarikhBayar',10,10)))
       && str(d,'namaKlinik',3,100) && str(d,'singkatan',2,30) && str(d,'negeri',3,30) && str(d,'kod',0,40)
       && str(d,'nama',2,80) && str(d,'jawatan',0,60) && str(d,'telefon',9,20) && str(d,'catatan',0,1000)
       && str(d,'emel',5,100) && d.emel.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
       && d.pakej in ['p1','p2','p3'] && d.bilMO is int && d.bilMO >= 1 && d.bilMO <= 500
-      && d.jenis in ['percubaan','langganan'] && d.status == 'baru' && d.createdAt == request.time;
+      && d.jenis in ['percubaan','langganan'] && d.tempoh in [0,1,3,6] && (d.jumlah is int || d.jumlah is float) && d.jumlah >= 0 && d.jumlah <= 100000 && (d.tempoh == 0) == (d.jenis == 'percubaan') && d.status == 'baru' && d.createdAt == request.time;
   }
   match /applications/{id} {
     allow create: if validApp(request.resource.data);
@@ -50,7 +52,7 @@ service cloud.firestore {
   function member(cid) { return signedIn() && exists(/databases/$(database)/documents/clinics/$(cid)/users/$(request.auth.uid)) && cUser(cid).aktif == true; }
   function notSuspended(cid) { return clinic(cid).status != 'digantung'; }
   // Boleh menulis jika status aktif/percubaan DAN belum melepasi tarikh tamat + tempoh tangguh
-  function writable(cid) { return clinic(cid).status in ['aktif','percubaan'] && request.time < clinic(cid).tamat + duration.value(clinic(cid).get('tangguhHari', 7), 'd'); }
+  function writable(cid) { return clinic(cid).status in ['aktif','percubaan'] && request.time < clinic(cid).tamat + duration.value(clinic(cid).get('tangguhHari', 3), 'd'); }
   function canRead(cid) { return isOwner() || (member(cid) && notSuspended(cid)); }
   function canWrite(cid) { return isOwner() || (member(cid) && writable(cid)); }
   function isAdmin(cid) { return isOwner() || (member(cid) && cUser(cid).role == 'admin' && writable(cid)); }
@@ -102,6 +104,19 @@ service cloud.firestore {
    }
    // Fasa 3: invois & resit (ditulis pemilik, dibaca admin klinik)
    match /invoices/{id} { allow read: if isOwner() || (member(cid) && notSuspended(cid) && cUser(cid).role == 'admin'); allow write: if isOwner(); }
+   // Fasa 6 & 8: permintaan pembaharuan / naik taraf daripada admin klinik (boleh walaupun tamat; pemilik jana invois)
+   match /requests/{id} {
+    allow read: if isOwner() || (member(cid) && cUser(cid).role == 'admin');
+    allow create: if member(cid) && notSuspended(cid) && cUser(cid).role == 'admin'
+      && request.resource.data.keys().hasOnly(['uid','nama','jenis','pakej','pakejLama','tempoh','jumlah','status','createdAt'])
+      && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'menunggu'
+      && request.resource.data.jenis in ['pembaharuan','naiktaraf'] && request.resource.data.pakej in ['p1','p2','p3']
+      && request.resource.data.tempoh in [0,1,3,6] && (request.resource.data.jenis == 'naiktaraf') == (request.resource.data.tempoh == 0)
+      && request.resource.data.jumlah is number && request.resource.data.jumlah >= 0 && request.resource.data.jumlah < 100000
+      && request.resource.data.nama is string && request.resource.data.nama.size() <= 100;
+    allow update: if isOwner() || (member(cid) && resource.data.uid == request.auth.uid && resource.data.status == 'menunggu' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) && request.resource.data.status == 'dibatal');
+    allow delete: if false;
+   }
    // Fasa 3: notis "Saya telah bayar" — admin klinik boleh hantar walaupun langganan tamat (mod baca sahaja)
    match /paymentNotices/{id} {
     allow read: if isOwner() || (member(cid) && cUser(cid).role == 'admin');
